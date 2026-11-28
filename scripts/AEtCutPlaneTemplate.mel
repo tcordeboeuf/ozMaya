@@ -1,0 +1,64 @@
+// AEtCutPlaneTemplate.mel - Attribute Editor of tCutPlane (rectangle cutting a tissue or a fat through,
+// docs/theory/cuts.rst). Moving the plane evaluates nothing: Update writes the cut,
+// Delete Plane removes the plane only (the cut stays), Delete Cut removes the cut the plane wrote (the plane stays).
+
+// Removes the cut[] elements the plane drives (tFat.cut[k] or tTets.cut[k], connected by plane.message -> cut[k].cutPlane)
+global proc int AEtCutPlaneRemoveCuts(string $node)
+{
+    string $dsts[] = `listConnections -plugs true -source false -destination true ($node + ".message")`;
+    int $n = 0;
+    for ($d in $dsts)
+    {
+        // gmatch cannot match a literal bracket here, match (regex) can
+        if (`match "\\.cut\\[[0-9]+\\]\\.cutPlane$" $d` == "") continue;
+        string $elem = `substitute "[.]cutPlane$" $d ""`;
+        removeMultiInstance -break true $elem;
+        $n++;
+    }
+    return $n;
+}
+
+// Deletes the cut the plane wrote, one undo chunk (closed even when a removal fails)
+global proc AEtCutPlaneDeleteCut(string $node)
+{
+    int $n = 0;
+    undoInfo -openChunk;
+    int $failed = catch($n = AEtCutPlaneRemoveCuts($node));
+    undoInfo -closeChunk;
+    if ($failed) return;
+    if ($n == 0) warning ("[fem] " + $node + " has written no cut yet (Update Cut)");
+    else print ("[fem] " + $node + ": cut deleted, the plane stays\n");
+}
+
+global proc AEtCutPlaneButtonsNew(string $plug)
+{
+    string $node = `plugNode $plug`;
+    rowLayout -numberOfColumns 3 -columnWidth3 100 100 100;
+        button -label "Update Cut" -command ("fem -cutPlaneUpdate \"" + $node + "\"") AEtCutPlaneUpdate;
+        button -label "Delete Plane" -command ("fem -cutPlaneRemove \"" + $node + "\"") AEtCutPlaneDelete;
+        button -label "Delete Cut" -command ("AEtCutPlaneDeleteCut \"" + $node + "\"") AEtCutPlaneDeleteCutButton;
+    setParent ..;
+}
+
+global proc AEtCutPlaneButtonsReplace(string $plug)
+{
+    string $node = `plugNode $plug`;
+    button -edit -command ("fem -cutPlaneUpdate \"" + $node + "\"") AEtCutPlaneUpdate;
+    button -edit -command ("fem -cutPlaneRemove \"" + $node + "\"") AEtCutPlaneDelete;
+    button -edit -command ("AEtCutPlaneDeleteCut \"" + $node + "\"") AEtCutPlaneDeleteCutButton;
+}
+
+global proc AEtCutPlaneTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+        editorTemplate -beginLayout "Cut Plane" -collapse 0;
+            editorTemplate -callCustom "AEtCutPlaneButtonsNew" "AEtCutPlaneButtonsReplace" "width";
+            editorTemplate -addControl "width";
+            editorTemplate -addControl "height";
+            editorTemplate -addControl "color";
+        editorTemplate -endLayout;
+        editorTemplate -suppress "iBody";
+        AEdependNodeTemplate $nodeName;
+        editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

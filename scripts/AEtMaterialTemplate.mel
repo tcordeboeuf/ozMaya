@@ -1,0 +1,70 @@
+// AEtMaterialTemplate.mel - Attribute Editor of tMaterial (reference material look): only the attributes of the body kind
+// are shown. The kind (tissue / cloth) is set by tMaterial itself when iGeo is connected, through the channel box flag
+// of its tissue-only and cloth-only attributes (TMaterialNode::applyBodyKind): an unknown kind shows both sets.
+
+proc string[] AEtMaterialTissueAttrs()
+{
+    return {"youngsModulus", "youngsModulusExp", "poissonsRatio", "volumeConservation", "volumeConservationExp",
+            "curvatureStiffness", "curvatureStiffnessExp", "massDensity"};
+}
+
+proc string[] AEtMaterialClothAttrs()
+{
+    return {"tensileStiffness", "tensileStiffnessExp", "shearStiffness", "shearStiffnessExp",
+            "bendStiffness", "bendStiffnessExp", "clothMassDensity"};
+}
+
+global proc AEtMaterialKindNew(string $plug)
+{
+    string $node = plugNode($plug);
+    setUITemplate -pushTemplate attributeEditorTemplate;
+    columnLayout -adjustableColumn true AEtMaterialTissueLayout;
+        for ($a in AEtMaterialTissueAttrs())
+            attrControlGrp -attribute ($node + "." + $a) ("AEtMaterial_" + $a);
+    setParent ..;
+    columnLayout -adjustableColumn true AEtMaterialClothLayout;
+        for ($a in AEtMaterialClothAttrs())
+            attrControlGrp -attribute ($node + "." + $a) ("AEtMaterial_" + $a);
+    setParent ..;
+    setUITemplate -popTemplate;
+    AEtMaterialKindReplace $plug;
+}
+
+global proc AEtMaterialKindReplace(string $plug)
+{
+    string $node = plugNode($plug);
+    for ($a in AEtMaterialTissueAttrs())
+        attrControlGrp -edit -attribute ($node + "." + $a) ("AEtMaterial_" + $a);
+    for ($a in AEtMaterialClothAttrs())
+        attrControlGrp -edit -attribute ($node + "." + $a) ("AEtMaterial_" + $a);
+    columnLayout -edit -visible `getAttr -channelBox ($node + ".youngsModulus")` AEtMaterialTissueLayout;
+    columnLayout -edit -visible `getAttr -channelBox ($node + ".tensileStiffness")` AEtMaterialClothLayout;
+}
+
+global proc AEtMaterialTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Material" -collapse 0;
+            editorTemplate -callCustom "AEtMaterialKindNew" "AEtMaterialKindReplace" "youngsModulus";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Surface Loads" -collapse 0;
+            editorTemplate -addControl "restScale";
+            editorTemplate -addControl "pressure";
+            editorTemplate -addControl "surfaceTension";
+        editorTemplate -endLayout;
+
+        for ($a in AEtMaterialTissueAttrs())
+            editorTemplate -suppress $a;
+        for ($a in AEtMaterialClothAttrs())
+            editorTemplate -suppress $a;
+        editorTemplate -suppress "iGeo";
+        editorTemplate -suppress "oGeo";
+
+        AEgeometryFilterCommon $nodeName;
+        AEgeometryFilterInclude $nodeName;
+
+    editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

@@ -1,0 +1,88 @@
+// AEtLineOfActionTemplate.mel - Attribute Editor of tLineOfAction: only the attributes of the current mode are shown.
+// The mode switches the keyable flag of the Standard-only and Ratio-only attributes (TLineOfActionNode::applyMode),
+// this template reads that flag so that the channel box and the AE stay identical.
+
+proc string[] AEtLineOfActionStandardAttrs()
+{
+    return {"posSensitivity", "stretchBias"};
+}
+
+proc string[] AEtLineOfActionRatioAttrs()
+{
+    return {"restExcitation", "fullExcitationRatio", "zeroExcitationRatio"};
+}
+
+global proc AEtLineOfActionModeNew(string $plug)
+{
+    string $node = plugNode($plug);
+    setUITemplate -pushTemplate attributeEditorTemplate;
+    columnLayout -adjustableColumn true AEtLineOfActionStandardLayout;
+        for ($a in AEtLineOfActionStandardAttrs())
+            attrControlGrp -attribute ($node + "." + $a) ("AEtLineOfAction_" + $a);
+    setParent ..;
+    columnLayout -adjustableColumn true AEtLineOfActionRatioLayout;
+        for ($a in AEtLineOfActionRatioAttrs())
+            attrControlGrp -attribute ($node + "." + $a) ("AEtLineOfAction_" + $a);
+    setParent ..;
+    setUITemplate -popTemplate;
+    AEtLineOfActionModeReplace $plug;
+}
+
+global proc AEtLineOfActionModeReplace(string $plug)
+{
+    string $node = plugNode($plug);
+    for ($a in AEtLineOfActionStandardAttrs())
+        attrControlGrp -edit -attribute ($node + "." + $a) ("AEtLineOfAction_" + $a);
+    for ($a in AEtLineOfActionRatioAttrs())
+        attrControlGrp -edit -attribute ($node + "." + $a) ("AEtLineOfAction_" + $a);
+    columnLayout -edit -visible `getAttr -keyable ($node + ".posSensitivity")` AEtLineOfActionStandardLayout;
+    columnLayout -edit -visible `getAttr -keyable ($node + ".restExcitation")` AEtLineOfActionRatioLayout;
+}
+
+// changeCommand of the mode control: the node has already applied the new flags
+global proc AEtLineOfActionModeChanged(string $node)
+{
+    if (`columnLayout -exists AEtLineOfActionStandardLayout`)
+        AEtLineOfActionModeReplace ($node + ".mode");
+}
+
+global proc AEtLineOfActionTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Excitation" -collapse 0;
+            editorTemplate -addControl "mode" "AEtLineOfActionModeChanged";
+            editorTemplate -addControl "maxExcitation";
+            editorTemplate -callCustom "AEtLineOfActionModeNew" "AEtLineOfActionModeReplace" "mode";
+            editorTemplate -addControl "velSensitivity";
+            editorTemplate -addControl "accSensitivity";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Output Range" -collapse 0;
+            editorTemplate -addControl "outputMin";
+            editorTemplate -addControl "outputMax";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Lengths" -collapse 0;
+            editorTemplate -addControl "oCurveLength";
+            editorTemplate -addControl "oRestLength";
+            editorTemplate -addControl "oZeroExcitationLength";
+            editorTemplate -addControl "oFullExcitationLength";
+            editorTemplate -addControl "oExcitation";
+        editorTemplate -endLayout;
+
+        for ($a in AEtLineOfActionStandardAttrs())
+            editorTemplate -suppress $a;
+        for ($a in AEtLineOfActionRatioAttrs())
+            editorTemplate -suppress $a;
+        editorTemplate -suppress "curves";
+        editorTemplate -suppress "iSolverParams";
+        editorTemplate -suppress "iIntegrator";
+        editorTemplate -suppress "oLineOfActionData";
+        editorTemplate -suppress "oLength";
+
+        AEdependNodeTemplate $nodeName;
+
+    editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

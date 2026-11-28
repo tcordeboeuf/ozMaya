@@ -1,0 +1,39 @@
+// AEtFatTemplate.mel - Attribute Editor of tFat (fat layer between an inner and an outer mesh, docs/theory/fat.rst).
+// The fat body is a standard tissue: material, density, damping and tets are edited on its tTissue / tMaterial / tTets.
+// Tet refinement is painted on the OUTER mesh only (tTets): the inner surface takes the weight of its closest outer point.
+
+global proc AEtFatTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Fat Layer" -collapse 0;
+            // 0 (default): coarse tets embedding both surfaces (tTets.tetSize = 2 x median thickness at creation).
+            // n > 0: automatic refinement until n lattice cells cross the local thickness (tTets.surfaceRefinement levels)
+            editorTemplate -addControl "minCellsAcross";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Collisions" -collapse 0;
+            editorTemplate -addControl "collideInner";
+            editorTemplate -addControl "collideOuter";
+            editorTemplate -addControl "cutCollisions";
+        editorTemplate -endLayout;
+
+        // cut[] (fem -cut): per cut seamMode off / fixed, seamWeight, seamTop/BottomWeight (linear ramp from
+        // the outer side to the bottom of the cut), seamOuterWeights (per outer vertex, empty = 1). Springs of every cut:
+        editorTemplate -beginLayout "Cut Seam" -collapse 1;
+            editorTemplate -addControl "seamStiffness";
+            editorTemplate -addControl "seamStiffnessExp";
+            editorTemplate -addControl "seamDamping";
+        editorTemplate -endLayout;
+
+        // iClip[]: transforms whose +Y half-space is kept (connect the worldMatrix of a plane transform into iClip[]); inputs, edited in the Node Editor
+        editorTemplate -suppress "iInner";
+        editorTemplate -suppress "iInnerMatrix";
+        editorTemplate -suppress "iOuter";
+        editorTemplate -suppress "iOuterMatrix";
+        editorTemplate -suppress "iClip";
+        editorTemplate -suppress "oFat";
+
+        editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

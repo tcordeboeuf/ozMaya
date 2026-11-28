@@ -1,0 +1,51 @@
+// AEtSetTemplate.mel - Attribute Editor of tSet (collision set, docs/theory/overrides_and_probes.rst).
+// A tSet is a real Maya object set (MPxObjectSet): its members are the objects of the set, the rule says who collides
+// with whom.
+
+// Rule editor: the three rule fields (collisionRule, overrideRule, dampingRule) are one Qt widget with completion on '@',
+// token colouring and "+ Override" / "+ Probe" buttons (python/oz_maya/ui/set_rule_editor.py). No global for Replace:
+// the Attribute Editor can hold several tSet layouts (copied tab, rebuilt template), so Replace looks for the editor under
+// its current parent.
+global proc AEtSetRulesNew(string $plug)
+{
+    string $node = `plugNode $plug`;
+    string $layout = `columnLayout -adjustableColumn true`;
+    python("from oz_maya.ui import set_rule_editor; set_rule_editor.ae_new('" + $layout + "', '" + $node + "')");
+    setParent ..;
+}
+
+global proc AEtSetRulesReplace(string $plug)
+{
+    string $node = `plugNode $plug`;
+    string $parent = `setParent -q`;
+    python("from oz_maya.ui import set_rule_editor; set_rule_editor.ae_replace('" + $parent + "', '" + $node + "')");
+}
+
+global proc AEtSetTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Collision Set" -collapse 0;
+            editorTemplate -addControl "enable";
+            editorTemplate -addControl "priority";
+        editorTemplate -endLayout;
+
+        // collisionRule / overrideRule ("@name" tokens citing the tAttributeOverride) / dampingRule ("@name" tokens citing the
+        // tDampingProbe): one editor; empty and read-only on the master
+        editorTemplate -beginLayout "Rules" -collapse 0;
+            editorTemplate -callCustom "AEtSetRulesNew" "AEtSetRulesReplace" "collisionRule";
+        editorTemplate -endLayout;
+
+        // handled by the rule editor above
+        editorTemplate -suppress "overrideRule";
+        editorTemplate -suppress "dampingRule";
+
+        // master is set by fem -solver (locked), oSet is the output read by the solver (oSetInfo: its text dump)
+        editorTemplate -suppress "master";
+        editorTemplate -suppress "oSet";
+        editorTemplate -suppress "oSetInfo";
+
+        AEdependNodeTemplate $nodeName;
+        editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

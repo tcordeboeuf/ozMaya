@@ -1,0 +1,33 @@
+// AEtGeoTemplate.mel - Attribute Editor of tGeo. The Oz id (ozId) names the body for the cache, the embedder and the rig; it is
+// set by fem and the scene callbacks (fem -ozIdCheck / -ozIdRepair), shown read-only here.
+
+global proc AEtGeoOzIdNew(string $plug)
+{
+    textFieldGrp -label "Oz Id" -editable false AEtGeoOzIdField;
+    AEtGeoOzIdReplace $plug;
+}
+
+global proc AEtGeoOzIdReplace(string $plug)
+{
+    textFieldGrp -e -text `getAttr $plug` AEtGeoOzIdField;
+    scriptJob -replacePrevious -parent AEtGeoOzIdField -attributeChange $plug ("AEtGeoOzIdReplace \"" + $plug + "\"");
+}
+
+global proc AEtGeoTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Identity" -collapse 0;
+            editorTemplate -callCustom "AEtGeoOzIdNew" "AEtGeoOzIdReplace" "ozId";
+        editorTemplate -endLayout;
+
+        editorTemplate -suppress "iInMesh";
+        editorTemplate -suppress "iSolverParams";
+        editorTemplate -suppress "iNeutralMesh";
+        editorTemplate -suppress "iPartInfo";
+        editorTemplate -suppress "iFatData";
+        editorTemplate -suppress "oGeo";
+
+    editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

@@ -1,0 +1,76 @@
+// AEtSolverRunupTemplate.mel - Attribute Editor of tSolverRunup (runup of a solver, reference solver runup attributes).
+
+// A multiplier is ignored while its affect flag is on (runupWeight is used): dimmed
+global proc AEtSolverRunupDim(string $nodeName)
+{
+    string $pairs[] = {"affectInertialDamping", "inertialDampingMultiplier", "affectSolverGravity", "solverGravityMultiplier", "affectRestShapeEnvelope", "restShapeEnvelopeMultiplier", "affectRestScaleEnvelope", "restScaleEnvelopeMultiplier", "affectPressureEnvelope", "pressureEnvelopeMultiplier", "affectSurfaceTensionEnvelope", "surfaceTensionEnvelopeMultiplier", "affectFiberExcitation", "fiberExcitationMultiplier", "affectIntegratorHistory", "integratorHistoryMultiplier", "affectGlueEnvelope", "glueEnvelopeMultiplier", "affectNumericalDamping", "numericalDampingMultiplier"};
+    for ($i = 0; $i < size($pairs); $i += 2)
+        editorTemplate -dimControl $nodeName $pairs[$i + 1] `getAttr ($nodeName + "." + $pairs[$i])`;
+}
+
+global proc AEtSolverRunupTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Runup" -collapse 0;
+            editorTemplate -addControl "runupWeight";
+            // first step (start frame -> start frame + 1) with 1 substep, then sofaSolverShape.substeps
+            editorTemplate -addControl "solverTeleport";
+            // off: every tDampingProbe contributes 0 (debug)
+            editorTemplate -addControl "enableDampingProbes";
+        editorTemplate -endLayout;
+
+        // per value: affect on = runupWeight, affect off = its own multiplier (offset of one kind of value)
+        editorTemplate -beginLayout "Affected Values" -collapse 0;
+            editorTemplate -addControl "affectInertialDamping" "AEtSolverRunupDim";
+            editorTemplate -addControl "inertialDampingMultiplier";
+            editorTemplate -addSeparator;
+            editorTemplate -addControl "affectSolverGravity" "AEtSolverRunupDim";
+            editorTemplate -addControl "solverGravityMultiplier";
+            editorTemplate -addSeparator;
+            editorTemplate -addControl "affectRestShapeEnvelope" "AEtSolverRunupDim";
+            editorTemplate -addControl "restShapeEnvelopeMultiplier";
+            editorTemplate -addSeparator;
+            editorTemplate -addControl "affectRestScaleEnvelope" "AEtSolverRunupDim";
+            editorTemplate -addControl "restScaleEnvelopeMultiplier";
+            editorTemplate -addSeparator;
+            editorTemplate -addControl "affectPressureEnvelope" "AEtSolverRunupDim";
+            editorTemplate -addControl "pressureEnvelopeMultiplier";
+            editorTemplate -addSeparator;
+            editorTemplate -addControl "affectSurfaceTensionEnvelope" "AEtSolverRunupDim";
+            editorTemplate -addControl "surfaceTensionEnvelopeMultiplier";
+            editorTemplate -addSeparator;
+            editorTemplate -addControl "affectFiberExcitation" "AEtSolverRunupDim";
+            editorTemplate -addControl "fiberExcitationMultiplier";
+            editorTemplate -addSeparator;
+            // BDF2 / TR-BDF2 memory of the previous steps (0 = backward Euler): teleport of the rig at the runup start
+            editorTemplate -addControl "affectIntegratorHistory" "AEtSolverRunupDim";
+            editorTemplate -addControl "integratorHistoryMultiplier";
+            editorTemplate -addSeparator;
+            // contact glue of every body (tissue / cloth glueEnvelope and tBone glue): the glue builds up with the runup weight
+            editorTemplate -addControl "affectGlueEnvelope" "AEtSolverRunupDim";
+            editorTemplate -addControl "glueEnvelopeMultiplier";
+            editorTemplate -addSeparator;
+            // Newton predictor: weight 0 = numericalDamping 1 (Newton from x_n), 1 = the numericalDamping attribute
+            editorTemplate -addControl "affectNumericalDamping" "AEtSolverRunupDim";
+            editorTemplate -addControl "numericalDampingMultiplier";
+        editorTemplate -endLayout;
+
+        // every body inertialDamping clamped to [min, max]
+        editorTemplate -beginLayout "Inertial Damping Remap" -collapse 0;
+            editorTemplate -addControl "inertialDampingRemapMin";
+            editorTemplate -addControl "inertialDampingRemapMax";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Display" -collapse 1;
+            editorTemplate -addControl "size";
+            editorTemplate -addControl "color";
+        editorTemplate -endLayout;
+
+        editorTemplate -suppress "oRunup";
+
+        AElocatorInclude $nodeName;
+
+    editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

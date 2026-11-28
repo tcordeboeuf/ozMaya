@@ -1,0 +1,1512 @@
+global proc shelf_OzHome () {
+    global string $gBuffStr;
+    global string $gBuffStr0;
+    global string $gBuffStr1;
+
+
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Reload Oz shelf scripts" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Reload Oz shelf scripts" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "reload" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "refresh.png" 
+        -image1 "refresh.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "import oz_maya.shelf; oz_maya.shelf.reload_all()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Oz Muscle Builder" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Oz Muscle Builder" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "RIG" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "addSkinInfluence.png" 
+        -image1 "addSkinInfluence.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.ui import muscle_builder; muscle_builder.show()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Oz Editor: the graph of a muscle, its attributes, maps, actions, sets and solver properties" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Oz Editor" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "EDIT" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "out_tTissue.png" 
+        -image1 "out_tTissue.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.ui import oz_editor; oz_editor.show()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Solver on / off" 
+        -enableBackground 1
+        -backgroundColor 0 1 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Solver on / off" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "on/off" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "enabled.png" 
+        -image1 "enabled.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import solver; solver.toggle_enable()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Solver reset (start frame)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Solver reset (start frame)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "reset" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "deleteActive.png" 
+        -image1 "deleteActive.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import solver; solver.reset()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Rename Oz nodes" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Rename Oz nodes" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "Rename" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "text.png" 
+        -image1 "text.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import rig_edit; rig_edit.rename_nodes()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Mirror rig r_ -> l_" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Mirror rig r_ -> l_" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "R->L" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "mirrorSkinWeight.png" 
+        -image1 "mirrorSkinWeight.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import rig_edit; rig_edit.mirror_right_to_left()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Mirror rig l_ -> r_ (lf_ lt_ l_ _L)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Mirror rig l_ -> r_ (lf_ lt_ l_ _L)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "L->R" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "mirrorSkinWeight.png" 
+        -image1 "mirrorSkinWeight.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import rig_edit; rig_edit.mirror_left_to_right()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import rig_edit; rig_edit.mirror_l_prefix_to_right()" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "tTissue (dbl: select tissues)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "tTissue (dbl: select tissues)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "tTissue" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "tTissue.png" 
+        -image1 "tTissue.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import tissue; tissue.create()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import tissue; tissue.select_all()" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "disable_r_side" ( "from oz_maya.shelf.oz import tissue; tissue.set_side_enable('r_', False)" )
+        -mip 0
+        -mi "enable_r_side" ( "from oz_maya.shelf.oz import tissue; tissue.set_side_enable('r_', True)" )
+        -mip 1
+        -mi "damping_1" ( "from oz_maya.shelf.oz import tissue; tissue.set_inertial_damping(1.0)" )
+        -mip 2
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "tAttachment (dbl: select attachments)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "tAttachment (dbl: select attachments)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "Attach" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "tAttachment.png" 
+        -image1 "tAttachment.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import attachment; attachment.create_from_selection()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import attachment; attachment.select_all()" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "multi_attachment" ( "from oz_maya.shelf.oz import attachment; attachment.multi_attachment()" )
+        -mip 0
+        -mi "sliding" ( "from oz_maya.shelf.oz import attachment; attachment.set_mode(attachment.MODE_SLIDING)" )
+        -mip 1
+        -mi "fixed" ( "from oz_maya.shelf.oz import attachment; attachment.set_mode(attachment.MODE_FIXED)" )
+        -mip 2
+        -mi "0.2" ( "from oz_maya.shelf.oz import attachment; attachment.paint_selected_by_proximity(0.2)" )
+        -mip 3
+        -mi "0.5" ( "from oz_maya.shelf.oz import attachment; attachment.paint_selected_by_proximity(0.5)" )
+        -mip 4
+        -mi "1" ( "from oz_maya.shelf.oz import attachment; attachment.paint_selected_by_proximity(1)" )
+        -mip 5
+        -mi "2" ( "from oz_maya.shelf.oz import attachment; attachment.paint_selected_by_proximity(2)" )
+        -mip 6
+        -mi "5" ( "from oz_maya.shelf.oz import attachment; attachment.paint_selected_by_proximity(5)" )
+        -mip 7
+        -mi "10" ( "from oz_maya.shelf.oz import attachment; attachment.paint_selected_by_proximity(10)" )
+        -mip 8
+        -mi "paint source" ( "from oz_maya.shelf.oz import attachment; attachment.paint_source()" )
+        -mip 9
+        -mi "paint target" ( "from oz_maya.shelf.oz import attachment; attachment.paint_target()" )
+        -mip 10
+        -mi "swap source/target" ( "from oz_maya.shelf.oz import attachment; attachment.swap()" )
+        -mip 11
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Paint attachment source (dbl: target)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Paint attachment source (dbl: target)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "Paint" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "tAttachment.png" 
+        -image1 "tAttachment.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import attachment; attachment.paint_source()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import attachment; attachment.paint_target()" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "source" ( "from oz_maya.shelf.oz import attachment; attachment.paint_source()" )
+        -mip 0
+        -mi "target" ( "from oz_maya.shelf.oz import attachment; attachment.paint_target()" )
+        -mip 1
+        -mi "swap source/target" ( "from oz_maya.shelf.oz import attachment; attachment.swap()" )
+        -mip 2
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Attachment stiffness 1 (dbl: 5)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Attachment stiffness 1 (dbl: 5)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "power" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "empty.png" 
+        -image1 "empty.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import attachment; attachment.set_stiffness(1.0)" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import attachment; attachment.set_stiffness(5.0)" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "0" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(0)" )
+        -mip 0
+        -mi "1" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(1)" )
+        -mip 1
+        -mi "2" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(2)" )
+        -mip 2
+        -mi "3" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(3)" )
+        -mip 3
+        -mi "4" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(4)" )
+        -mip 4
+        -mi "5" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(5)" )
+        -mip 5
+        -mi "6" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(6)" )
+        -mip 6
+        -mi "7" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(7)" )
+        -mip 7
+        -mi "8" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(8)" )
+        -mip 8
+        -mi "9" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(9)" )
+        -mip 9
+        -mi "10" ( "from oz_maya.shelf.oz import attachment; attachment.set_stiffness_exp(10)" )
+        -mip 10
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Select tTets" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Select tTets" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "tTets" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "tTets.png" 
+        -image1 "tTets.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import tets; tets.select_all()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "show/hide" ( "from oz_maya.shelf.oz import solver; solver.toggle_tets_display()" )
+        -mip 0
+        -mi "0.5" ( "from oz_maya.shelf.oz import tets; tets.scale_tet_size(0.5)" )
+        -mip 1
+        -mi "0.75" ( "from oz_maya.shelf.oz import tets; tets.scale_tet_size(0.75)" )
+        -mip 2
+        -mi "0.9" ( "from oz_maya.shelf.oz import tets; tets.scale_tet_size(0.9)" )
+        -mip 3
+        -mi "1.1" ( "from oz_maya.shelf.oz import tets; tets.scale_tet_size(1.1)" )
+        -mip 4
+        -mi "1.25" ( "from oz_maya.shelf.oz import tets; tets.scale_tet_size(1.25)" )
+        -mip 5
+        -mi "2" ( "from oz_maya.shelf.oz import tets; tets.scale_tet_size(2)" )
+        -mip 6
+        -mi "paint_0.5" ( "from oz_maya.shelf.oz import tets; tets.init_refinement_paint(0.5)" )
+        -mip 7
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Select tMaterial" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Select tMaterial" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "material" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "tMaterial.png" 
+        -image1 "tMaterial.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import material; material.select_all()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "poisson_ratio_0.25" ( "from oz_maya.shelf.oz import material; material.set_poisson_if_default(0.25)" )
+        -mip 0
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "tFiber (dbl: select next fiber)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "tFiber (dbl: select next fiber)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "tFiber" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "tFiber.png" 
+        -image1 "tFiber.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import fiber; fiber.create()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import fiber; fiber.select_next()" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "select" ( "from oz_maya.shelf.oz import fiber; fiber.select_all()" )
+        -mip 0
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Line of action: fiber then curves (dbl: select)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Line of action: fiber then curves (dbl: select)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "LOA" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "tLineOfAction.png" 
+        -image1 "tLineOfAction.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import fiber; fiber.create_line_of_action()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import fiber; fiber.select_lines_of_action()" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "add curve to LOA" ( "from oz_maya.shelf.oz import fiber; fiber.add_curve_to_line_of_action()" )
+        -mip 0
+        -mi "mirror cv rivet" ( "from oz_maya.shelf.oz import fiber; fiber.mirror_line_of_action_rivets()" )
+        -mip 1
+        -mi "create_remap" ( "from oz_maya.shelf.oz import fiber; fiber.create_line_of_action_remap()" )
+        -mip 2
+        -mi "mirror rest connection" ( "from oz_maya.shelf.oz import fiber; fiber.mirror_rest_shape_remaps()" )
+        -mip 3
+        -mi "get_remap_connection" ( "from oz_maya.shelf.oz import fiber; fiber.get_remap_connections()" )
+        -mip 4
+        -mi "set_remap_connection" ( "from oz_maya.shelf.oz import fiber; fiber.set_remap_connections()" )
+        -mip 5
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "attach_to_fat_fixed (dbl: store fat mesh)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "attach_to_fat_fixed (dbl: store fat mesh)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "fat_fix" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "attachCurves.png" 
+        -image1 "attachCurves.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import attachment; attachment.attach_to_fat_fixed()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import attachment; attachment.store_fat_selection()" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "attach_to_fat_slide (dbl: store fat mesh)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "attach_to_fat_slide (dbl: store fat mesh)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "fat_slide" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "attachCurves.png" 
+        -image1 "attachCurves.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import attachment; attachment.attach_to_fat_sliding()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import attachment; attachment.store_fat_selection()" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Cluster on CV (dbl: rivet to meshes)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Cluster on CV (dbl: rivet to meshes)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "Cls_CV" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "curveAddPt.png" 
+        -image1 "curveAddPt.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import fiber; fiber.cluster_curve_ends()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import fiber; fiber.rivet_selection_to_meshes()" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Rivet the first and last CV of the selected curves (dbl: select rivet locators then the mesh, link them)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Rivet curve ends (dbl: link rivets to mesh)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "tRivetToBone.png" 
+        -image1 "tRivetToBone.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import fiber; fiber.rivet_curve_ends()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import fiber; fiber.link_rivets_to_mesh()" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "select rivetIn (cv 0)" ( "from oz_maya.shelf.oz import fiber; fiber.select_rivet_ends('in')" )
+        -mip 0
+        -mi "select rivetOut (cv 1)" ( "from oz_maya.shelf.oz import fiber; fiber.select_rivet_ends('out')" )
+        -mip 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Self intersection reader (dbl: fix with deltaMush)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Self intersection reader (dbl: fix with deltaMush)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "Self_Inter" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "interactivePlayback.png" 
+        -image1 "interactivePlayback.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import inspection; inspection.self_intersection_reader()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import inspection; inspection.self_intersection_reader_fix()" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Hide tGeo (dbl: show)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Hide tGeo (dbl: show)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "geo_h" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "hideIntermObj.png" 
+        -image1 "hideIntermObj.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import inspection; inspection.set_geo_historically_interesting(False)" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import inspection; inspection.set_geo_historically_interesting(True)" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 39
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Select border (dbl: reset)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Select border (dbl: reset)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "border" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "vertex_NEX.png" 
+        -image1 "vertex_NEX.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.select_border()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.reset_select_constraint()" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Clear geometry cache" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Clear geometry cache" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "GCache" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "trash.png" 
+        -image1 "trash.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.clear_geometry_cache()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Paint value 0.5 (dbl: 1)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Paint value 0.5 (dbl: 1)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "0.5" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "brush.png" 
+        -image1 "brush.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.paint import paint; paint.set_value(0.5)" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.paint import paint; paint.set_value(1.0)" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 33
+        -enable 1
+        -width 36
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Flood 1 (dbl: 0)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Flood 1 (dbl: 0)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "flood" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "floodFill.png" 
+        -image1 "floodFill.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.paint import paint; paint.flood(1.0)" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.paint import paint; paint.flood(0.0)" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Flood smooth" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Flood smooth" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "Smooth" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "SmoothTarget.png" 
+        -image1 "SmoothTarget.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.paint import paint; paint.flood_smooth()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Rig cut (dbl: paste)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Rig cut (dbl: paste)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "cut/paste" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "copySkinWeight.png" 
+        -image1 "copySkinWeight.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.oz import rig_edit; rig_edit.cut()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.oz import rig_edit; rig_edit.paste()" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "copy" ( "from oz_maya.shelf.oz import rig_edit; rig_edit.copy()" )
+        -mip 0
+        -mi "paste" ( "from oz_maya.shelf.oz import rig_edit; rig_edit.paste()" )
+        -mip 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Sculpt tool" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Sculpt tool" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "push" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "Sculpt.png" 
+        -image1 "Sculpt.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('SetMeshSculptTool')" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Grab tool (dbl: bulge)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Grab tool (dbl: bulge)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "Grab.png" 
+        -image1 "Grab.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('SetMeshGrabTool')" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('SetMeshBulgeTool')" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "flatten" ( "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('SetMeshFlattenTool')" )
+        -mip 0
+        -mi "wax" ( "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('SetMeshWaxTool')" )
+        -mip 1
+        -mi "pinch" ( "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('SetMeshPinchTool')" )
+        -mip 2
+        -mi "scrape" ( "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('SetMeshScrapeTool')" )
+        -mip 3
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Freeze tool (dbl: unfreeze all)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Freeze tool (dbl: unfreeze all)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "Freeze.png" 
+        -image1 "Freeze.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('SetMeshFreezeTool')" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('SculptMeshUnfreezeAll')" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "convertToFrozen" ( "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('ConvertToFrozen')" )
+        -mip 0
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Relax tool" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Relax tool" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "relax" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "Relax.png" 
+        -image1 "Relax.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.sculpt_tool('SetMeshRelaxTool')" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Mirror mesh (dbl: connect shape)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Mirror mesh (dbl: connect shape)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "mirror" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "polyMirrorGeometry.png" 
+        -image1 "polyMirrorGeometry.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import mesh_clean; mesh_clean.mirror_and_clean()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.modeling import mesh_clean; mesh_clean.connect_shape()" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "mirror_group : l_" ( "from oz_maya.shelf.modeling import mesh_clean; mesh_clean.mirror_group(source='l_', target='r_')" )
+        -mip 0
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "ShrinkWrap on intersection (dbl: paint)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "ShrinkWrap on intersection (dbl: paint)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "shrinkWrap" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "shrinkwrap.png" 
+        -image1 "shrinkwrap.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import shrink_wrap; shrink_wrap.clean_intersection()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.modeling import shrink_wrap; shrink_wrap.paint_shrink_wrap()" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "PolyRemesh (dbl: retopo)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "PolyRemesh (dbl: retopo)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "polyRetopo.png" 
+        -image1 "polyRetopo.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.remesh()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.retopo()" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Clean mesh (dbl: keep transform)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Clean mesh (dbl: keep transform)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "clean" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "trash.png" 
+        -image1 "trash.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import mesh_clean; mesh_clean.clean()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.modeling import mesh_clean; mesh_clean.clean_keep_transform()" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "delete unused shapeOrig" ( "from oz_maya.shelf.modeling import mesh_clean; mesh_clean.delete_unused_orig_shapes()" )
+        -mip 0
+        -mi "move pivot" ( "from oz_maya.shelf.modeling import mesh_clean; mesh_clean.move_pivot_to_origin()" )
+        -mip 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "GoZ" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "GoZ" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -imageOverlayLabel "GOZ" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "C:/Users/Public/Pixologic/GoZApps/Maya/GoZBrush.xpm" 
+        -image1 "C:/Users/Public/Pixologic/GoZApps/Maya/GoZBrush.xpm" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf import external; external.goz()" 
+        -sourceType "python" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Persp focal 10 (dbl: 35)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "Persp focal 10 (dbl: 35)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "camera.svg" 
+        -image1 "camera.svg" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.set_persp_focal_length(10)" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.modeling import mesh_tools; mesh_tools.set_persp_focal_length(35)" 
+        -commandRepeatable 1
+        -flat 1
+    ;
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "intersectionSolver (dbl: OBB lattice)" 
+        -enableBackground 0
+        -backgroundColor 0 0 0 
+        -highlightColor 0.321569 0.521569 0.65098 
+        -align "center" 
+        -label "intersectionSolver (dbl: OBB lattice)" 
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont" 
+        -overlayLabelColor 1 1 1 
+        -overlayLabelBackColor 0 0 0 0.5 
+        -image "sculptErase.png" 
+        -image1 "sculptErase.png" 
+        -style "iconOnly" 
+        -marginWidth 0
+        -marginHeight 1
+        -command "from oz_maya.shelf import external; external.intersection_solver()" 
+        -sourceType "python" 
+        -doubleClickCommand "from oz_maya.shelf.modeling import obb_lattice; obb_lattice.create_lattice()" 
+        -commandRepeatable 1
+        -flat 1
+        -mi "quadPatcher" ( "from oz_maya.shelf import external; external.quad_patcher()" )
+        -mip 0
+        -mi "generate_lattice" ( "from oz_maya.shelf.modeling import obb_lattice; obb_lattice.create_lattice()" )
+        -mip 1
+        -mi "muscleCloth" ( "from oz_maya.shelf import external; external.muscle_tool()" )
+        -mip 2
+    ;
+
+} 

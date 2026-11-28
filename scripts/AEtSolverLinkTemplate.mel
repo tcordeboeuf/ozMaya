@@ -1,0 +1,46 @@
+// AEtSolverLinkTemplate.mel - Attribute Editor of tSolverLink (docs/theory/solver_links.rst).
+// Contact settings between two solvers, created by `fem -link A B`. The solvers are identified by the message connections
+// solverA / solverB (sofaSolverShape.message); oLink feeds sofaSolverShape.iLinks of both.
+
+global proc AEtSolverLinkTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Link" -collapse 0;
+            editorTemplate -addControl "enable";
+            // 0..1 (keyable): scales the contact stiffness of the link
+            editorTemplate -addControl "contactWeight";
+            editorTemplate -addControl "stiffnessScale";
+            editorTemplate -addControl "maxContactLength";
+            // extrapolate the surface of the other solver by its velocity (the coupling is one frame behind)
+            editorTemplate -addControl "extrapolate";
+            // structural: perBody or perLink (default) colliders, applied at the next rebuild / restart
+            editorTemplate -addControl "colliderMode";
+            // 0..1: the other surface is seen relaxed toward the frame before, damps two bodies alternating at rest
+            editorTemplate -addControl "relaxation";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Activation" -collapse 0;
+            // frame from which the link is active (-1e9: as soon as both solvers simulate)
+            editorTemplate -addControl "activationFrame";
+            editorTemplate -addControl "rampFrames";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Solver A / Solver B" -collapse 0;
+            // 0 = the solver does not move for the other (a bone for it), 1 = it gives way fully
+            editorTemplate -addControl "yieldA";
+            editorTemplate -addControl "yieldB";
+            // tSet rule ("@name @name2") filtering the bodies of each side, empty = every body
+            editorTemplate -addControl "setsA";
+            editorTemplate -addControl "setsB";
+        editorTemplate -endLayout;
+
+        // read by the solvers (oLinkInfo: its text dump); syncConnections: bookkeeping of -syncSubsteps / -syncRunup
+        editorTemplate -suppress "oLink";
+        editorTemplate -suppress "oLinkInfo";
+        editorTemplate -suppress "syncConnections";
+
+        AEdependNodeTemplate $nodeName;
+        editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

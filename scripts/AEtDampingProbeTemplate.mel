@@ -1,0 +1,63 @@
+// AEtDampingProbeTemplate.mel - Attribute Editor of tDampingProbe (docs/theory/overrides_and_probes.rst).
+// A point pinned to a bone mesh measures its acceleration (or velocity) in the frame of the solver; the tSets whose dampingRule
+// cites the probe ("@name") get a higher inertialDamping / attachment damping when the measure is high. Settings are not keyable.
+
+global proc AEtDampingProbeTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Current Frame" -collapse 0;
+            // read-only feedback: measure and weight of the current frame (also in the channel box)
+            editorTemplate -addControl "oMeasure";
+            editorTemplate -addControl "oWeight";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Measure" -collapse 0;
+            // acceleration (default) or velocity of the bound point in the solver frame, solver m/s^2 or m/s
+            editorTemplate -addControl "mode";
+            editorTemplate -addControl "thresholdMin";
+            editorTemplate -addControl "thresholdMax";
+            AEaddRampControl ($nodeName + ".response");
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Weight" -collapse 0;
+            // frames: attack smooths the rise, release is the linear fall
+            editorTemplate -addControl "attack";
+            editorTemplate -addControl "release";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Damping at weight 1" -collapse 0;
+            editorTemplate -addControl "inertialDampingMax";
+            editorTemplate -addControl "attachmentDampingMax";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Display" -collapse 1;
+            editorTemplate -addControl "trailLength";
+            editorTemplate -addControl "size";
+            editorTemplate -addControl "color";
+            editorTemplate -addControl "activeColor";
+            editorTemplate -addControl "showText";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Bind" -collapse 1;
+            editorTemplate -addControl "bindTriangle";
+            editorTemplate -addControl "bindBary";
+            editorTemplate -addControl "bindOffset";
+            editorTemplate -addControl "startFrame";
+        editorTemplate -endLayout;
+
+        editorTemplate -suppress "bindTriangleVertices";
+        editorTemplate -suppress "boneMesh";
+        editorTemplate -suppress "time";
+        editorTemplate -suppress "iSolverMatrix";
+        editorTemplate -suppress "iWorldScale";
+        editorTemplate -suppress "oProbe";
+        editorTemplate -suppress "oProbeInfo";
+        editorTemplate -suppress "oTrail";
+        editorTemplate -suppress "oAnchorMatrix";
+
+        AElocatorInclude $nodeName;
+
+    editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

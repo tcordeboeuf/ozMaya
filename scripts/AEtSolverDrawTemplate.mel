@@ -1,0 +1,87 @@
+// AEtSolverDrawTemplate.mel - Attribute Editor of tSolverDraw (FEM display of a solver).
+// The colour ramps use the Maya ramp widget: entries can be added anywhere (mid colours), with their interpolation.
+
+global proc AEtSolverDrawTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Display" -collapse 0;
+            editorTemplate -addControl "showTets";
+            editorTemplate -addControl "showBones";
+            editorTemplate -addControl "showAttachments";
+            editorTemplate -addControl "showCollisions";
+            editorTemplate -addControl "showFibers";
+            editorTemplate -addControl "showRivets";
+            editorTemplate -addControl "showCuts";
+            editorTemplate -addControl "drawInFront";
+            editorTemplate -addControl "showAxes";
+            editorTemplate -addControl "axisLength";
+            editorTemplate -addControl "drawThickness";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Tets and Bones" -collapse 1;
+            editorTemplate -addControl "tetColor";
+            editorTemplate -addControl "tetAlpha";
+            editorTemplate -addControl "cutColor";
+            editorTemplate -addControl "boneColor";
+            editorTemplate -addControl "boneAlpha";
+            editorTemplate -addControl "boneEdgeColor";
+            editorTemplate -addControl "boneEdgeAlpha";
+            editorTemplate -addControl "rivetColor";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Fibers" -collapse 0;
+            editorTemplate -addControl "fiberInColor";
+            editorTemplate -addControl "fiberOutColor";
+            editorTemplate -addControl "fiberOffColor";
+            AEaddRampControl ($nodeName + ".muscleFiberColorRamp");
+            AEaddRampControl ($nodeName + ".fiberRestColorRamp");
+        editorTemplate -endLayout;
+
+        // projected fat (tFatProject drawMode / drawLines): points coloured by the tFatProject, grey behind a clip plane.
+        // The fat itself has no draw: its sim mesh shows the two surfaces.
+        editorTemplate -beginLayout "Fat" -collapse 1;
+            editorTemplate -suppress "fatInnerColor";
+            editorTemplate -addControl "fatOuterColor";
+            editorTemplate -addControl "fatClippedColor";
+        editorTemplate -endLayout;
+
+        // per attached vertex: point on the base (target surface) -> dotted line -> point on the offset point
+        // (maintainOffset) -> line -> point on the attached vertex
+        // always visible / by proximity: shown whatever the selection (all, or those near the mouse cursor); a click on a
+        // shown attachment selects its tAttachment
+        editorTemplate -beginLayout "Attachments" -collapse 0;
+            editorTemplate -addControl "attachmentsAlwaysVisible";
+            editorTemplate -addControl "attachmentsByProximity";
+            editorTemplate -addControl "proximityRadius";
+            editorTemplate -addControl "attachmentColorMode";
+            editorTemplate -addControl "attachmentFixedColor";
+            editorTemplate -addControl "attachmentSlidingColor";
+            editorTemplate -addControl "attachmentOffColor";
+            AEaddRampControl ($nodeName + ".attachmentColorRamp");
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Collisions" -collapse 0;
+            editorTemplate -addControl "collisionColorMode";
+            editorTemplate -addControl "collisionBoneColor";
+            editorTemplate -addControl "collisionTissueColor";
+            AEaddRampControl ($nodeName + ".collisionColorRamp");
+            editorTemplate -addControl "maxVisualStretch";
+        editorTemplate -endLayout;
+
+        // the vertices of the material layer chosen in the Oz Editor (mapHighlight), tinted by their weight
+        editorTemplate -beginLayout "Material Maps" -collapse 0;
+            editorTemplate -addControl "mapHighlightColor";
+        editorTemplate -endLayout;
+
+        editorTemplate -suppress "editorShow";
+        editorTemplate -suppress "editorHide";
+        editorTemplate -suppress "mapHighlight";
+        editorTemplate -suppress "iDraw";
+        editorTemplate -suppress "outDummy";
+
+        AElocatorInclude $nodeName;
+
+    editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

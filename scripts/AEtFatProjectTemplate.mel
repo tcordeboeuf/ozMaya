@@ -1,0 +1,135 @@
+// AEtFatProjectTemplate.mel - Attribute Editor of tFatProject (fat inner projected from the outer onto the targets,
+// docs/theory/fat.rst). The node heads the inner's stack (input = the outer Orig) and feeds the
+// inner Orig (rest).
+// Maps are painted on the INNER mesh (one value per inner vertex, retopo included): empty = depth 0 (on the projection; 1 = on the outer), tension 0, offset 1, relax 1.
+
+global proc AEtFatProjectPaintNew(string $plug)
+{
+    string $node = `plugNode $plug`;
+    columnLayout -adjustableColumn true;
+        rowLayout -numberOfColumns 4 -columnWidth4 100 100 100 100;
+            button -label "Paint Depth" -command ("python(\"from oz_maya.tools import fem_actions; "
+                + "fem_actions.paint_fat_project_map('depthMap', '" + $node + "')\")") AEtFatProjectPaintDepth;
+            button -label "Paint Tension" -command ("python(\"from oz_maya.tools import fem_actions; "
+                + "fem_actions.paint_fat_project_map('tensionMap', '" + $node + "')\")") AEtFatProjectPaintTension;
+            button -label "Paint Offset" -command ("python(\"from oz_maya.tools import fem_actions; "
+                + "fem_actions.paint_fat_project_map('offsetMap', '" + $node + "')\")") AEtFatProjectPaintOffset;
+            button -label "Paint Relax" -command ("python(\"from oz_maya.tools import fem_actions; "
+                + "fem_actions.paint_fat_project_map('relaxMap', '" + $node + "')\")") AEtFatProjectPaintRelax;
+        setParent ..;
+    setParent ..;
+}
+
+global proc AEtFatProjectPaintReplace(string $plug)
+{
+    string $node = `plugNode $plug`;
+    button -edit -command ("python(\"from oz_maya.tools import fem_actions; "
+        + "fem_actions.paint_fat_project_map('depthMap', '" + $node + "')\")") AEtFatProjectPaintDepth;
+    button -edit -command ("python(\"from oz_maya.tools import fem_actions; "
+        + "fem_actions.paint_fat_project_map('tensionMap', '" + $node + "')\")") AEtFatProjectPaintTension;
+    button -edit -command ("python(\"from oz_maya.tools import fem_actions; "
+        + "fem_actions.paint_fat_project_map('offsetMap', '" + $node + "')\")") AEtFatProjectPaintOffset;
+    button -edit -command ("python(\"from oz_maya.tools import fem_actions; "
+        + "fem_actions.paint_fat_project_map('relaxMap', '" + $node + "')\")") AEtFatProjectPaintRelax;
+}
+
+// Retopo buttons: the settings are read by fem -fatRetopo only (a new light topology resets the inner paints)
+global proc AEtFatProjectRetopoNew(string $plug)
+{
+    string $node = `plugNode $plug`;
+    rowLayout -numberOfColumns 2 -columnWidth2 150 150;
+        button -label "Apply Retopo" -command ("fem -fatRetopo \"" + $node + "\"") AEtFatProjectRetopoApply;
+        button -label "Remove Retopo" -command ("fem -fatRetopoRemove \"" + $node + "\"") AEtFatProjectRetopoRemove;
+    setParent ..;
+}
+
+global proc AEtFatProjectRetopoReplace(string $plug)
+{
+    string $node = `plugNode $plug`;
+    button -edit -command ("fem -fatRetopo \"" + $node + "\"") AEtFatProjectRetopoApply;
+    button -edit -command ("fem -fatRetopoRemove \"" + $node + "\"") AEtFatProjectRetopoRemove;
+}
+
+global proc AEtFatProjectTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Projection" -collapse 0;
+            // off: the inner stays on the last projection. While the simulation runs (time != start frame) a change
+            // is held and applied back at the start frame.
+            editorTemplate -addControl "recompute";
+            // closest: closest point on the targets (borders along the smoothed normal); ray: along the smoothed normal
+            editorTemplate -addControl "projectionMode";
+            // cm; maxDistance 0 = 3 x the median ray distance
+            editorTemplate -addControl "offset";
+            editorTemplate -addControl "minThickness";
+            editorTemplate -addControl "maxDistance";
+            // on: inner normals towards the targets, like a modelled inner (the fat volume normals point out of it)
+            editorTemplate -addControl "reverseNormals";
+        editorTemplate -endLayout;
+
+        // Solver draw (select the fat): point colours by projection kind (blue ray, green closest, yellow fill, red
+        // overlap, purple thin), thickness or target; drawLines = outer -> inner segment per vertex
+        editorTemplate -beginLayout "Draw" -collapse 0;
+            editorTemplate -addControl "drawMode";
+            editorTemplate -addControl "drawLines";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Smoothing" -collapse 0;
+            editorTemplate -addControl "normalSmoothIterations";
+            editorTemplate -addControl "smoothIterations";
+            editorTemplate -addControl "smoothStrength";
+        editorTemplate -endLayout;
+
+        editorTemplate -beginLayout "Maps (painted on the inner)" -collapse 0;
+            editorTemplate -callCustom "AEtFatProjectPaintNew" "AEtFatProjectPaintReplace" "depthMap";
+        editorTemplate -endLayout;
+
+        // Sculpt (fem -fatExtract / -fatSculpt / -fatSculptRemove / -fatBake). replace: lerp(projection, sculpt,
+        // weight); offset: the sculpt corrections follow a change of targets or settings. Each retouch re-meshes the
+        // fat when the solver draw is visible: hide it or set sculptMode off while sculpting.
+        editorTemplate -beginLayout "Sculpt" -collapse 0;
+            editorTemplate -addControl "sculptMode";
+            editorTemplate -addControl "sculptWeight";
+            editorTemplate -addControl "sculptSmoothing";
+        editorTemplate -endLayout;
+
+        // Retopo (fem -fatRetopo / -fatRetopoRemove / -fatRetopoMirror): settings read by the command, the light
+        // topology stored on the node (retopoFaces / Anchors / Weights / Lifts)
+        editorTemplate -beginLayout "Retopo" -collapse 1;
+            editorTemplate -callCustom "AEtFatProjectRetopoNew" "AEtFatProjectRetopoReplace" "retopoRatio";
+            editorTemplate -addControl "retopoRatio";
+            editorTemplate -addControl "retopoMethod";
+            editorTemplate -addControl "retopoMinAngle";
+            editorTemplate -addControl "retopoSymmetry";
+            editorTemplate -addControl "retopoSymmetryCenter";
+            editorTemplate -addControl "retopoSymmetryTolerance";
+        editorTemplate -endLayout;
+        editorTemplate -suppress "retopoFaces";
+        editorTemplate -suppress "retopoAnchors";
+        editorTemplate -suppress "retopoWeights";
+        editorTemplate -suppress "retopoLifts";
+
+        editorTemplate -beginLayout "Result" -collapse 1;
+            editorTemplate -addControl "oMissCount";
+            editorTemplate -addControl "oFlipCount";
+            editorTemplate -addControl "oOverlapCount";
+        editorTemplate -endLayout;
+
+        // iTarget[] (fem -fatTarget / -fatTargetRemove) and outerRestMatrix are captured at creation
+        editorTemplate -suppress "iTarget";
+        editorTemplate -suppress "outerRestMatrix";
+        editorTemplate -suppress "tensionMap";
+        editorTemplate -suppress "offsetMap";
+        editorTemplate -suppress "relaxMap";
+        editorTemplate -suppress "oMesh";
+        editorTemplate -suppress "iSculpt";
+        editorTemplate -suppress "iSculptMatrix";
+        editorTemplate -suppress "sculptCapture";
+        editorTemplate -suppress "oHitTarget";
+        editorTemplate -suppress "oHitKind";
+        editorTemplate -suppress "oThickness";
+
+        editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

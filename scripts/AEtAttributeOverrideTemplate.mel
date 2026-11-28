@@ -1,0 +1,67 @@
+// AEtAttributeOverrideTemplate.mel - Attribute Editor of tAttributeOverride (docs/theory/overrides_and_probes.rst).
+// The overridden attributes are dynamic attributes <nodeType>_<attr> (tFiber_excitation...) listed below the weight; the Override
+// Editor adds / removes them (fem -overrideAttr / -overrideAttrRemove). A tSet cites the node with "@name" in its overrideRule.
+
+global proc AEtAttributeOverrideEditNew(string $plug)
+{
+    string $node = `plugNode $plug`;
+    columnLayout -adjustableColumn true;
+        button -label "Edit overrides..." -annotation "Open the Override Editor on this node" -command ("python(\"from oz_maya.ui import override_editor; override_editor.show('" + $node + "')\")") AEtAttributeOverrideEditButton;
+    setParent ..;
+}
+
+global proc AEtAttributeOverrideEditReplace(string $plug)
+{
+    string $node = `plugNode $plug`;
+    button -edit -command ("python(\"from oz_maya.ui import override_editor; override_editor.show('" + $node + "')\")") AEtAttributeOverrideEditButton;
+}
+
+// Override controller: whether the weight is driven by an element of the tOverrideController (and by which alias), connect /
+// release, select the controller
+global proc AEtAttributeOverrideCtrlRefresh(string $node)
+{
+    string $label = python("from oz_maya.tools import override_tools as _o; _o.controller_label('" + $node + "') or 'not driven by a controller'");
+    text -edit -label $label AEtAttributeOverrideCtrlLabel;
+    button -edit -command ("python(\"from oz_maya.tools import override_tools as _o; _o.toggle_controller('" + $node + "')\"); AEtAttributeOverrideCtrlRefresh(\"" + $node + "\")") AEtAttributeOverrideCtrlToggle;
+    button -edit -command ("python(\"from oz_maya.tools import override_tools as _o; _o.select_controller('" + $node + "')\")") AEtAttributeOverrideCtrlSelect;
+}
+
+global proc AEtAttributeOverrideCtrlNew(string $plug)
+{
+    columnLayout -adjustableColumn true;
+        text -align "left" -label "" AEtAttributeOverrideCtrlLabel;
+        rowLayout -numberOfColumns 2 -adjustableColumn 1;
+            button -label "Connect / Release" -annotation "Drive the weight from the override controller, or release it (the element, alias and keys stay)" AEtAttributeOverrideCtrlToggle;
+            button -label "Select Controller" -annotation "Select the override controller of the solver" AEtAttributeOverrideCtrlSelect;
+        setParent ..;
+    setParent ..;
+    AEtAttributeOverrideCtrlRefresh(`plugNode $plug`);
+}
+
+global proc AEtAttributeOverrideCtrlReplace(string $plug)
+{
+    AEtAttributeOverrideCtrlRefresh(`plugNode $plug`);
+}
+
+global proc AEtAttributeOverrideTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+
+        editorTemplate -beginLayout "Override" -collapse 0;
+            // 0..1 (keyable): blend between the value of the node and the entry value, applied to the direct members of the sets that cite it
+            editorTemplate -addControl "weight";
+            editorTemplate -callCustom "AEtAttributeOverrideEditNew" "AEtAttributeOverrideEditReplace" "weight";
+            editorTemplate -callCustom "AEtAttributeOverrideCtrlNew" "AEtAttributeOverrideCtrlReplace" "weight";
+        editorTemplate -endLayout;
+
+        // oOverride is the output read by the solver (oOverrideInfo: its text dump)
+        editorTemplate -suppress "oOverride";
+        editorTemplate -suppress "oOverrideInfo";
+
+        AEdependNodeTemplate $nodeName;
+        // the dynamic entries (<nodeType>_<attr>) are the extra attributes
+        editorTemplate -beginLayout "Overridden attributes" -collapse 0;
+            editorTemplate -addExtraControls;
+        editorTemplate -endLayout;
+    editorTemplate -endScrollLayout;
+}
