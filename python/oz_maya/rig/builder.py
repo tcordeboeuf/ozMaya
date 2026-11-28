@@ -151,61 +151,6 @@ class Builder(RigModel):
         report.note("retrieved {}".format(self.stats()))
         return report
 
-    def retrieve_from_ziva(self, zbuilder_file=None, meshes=None, categories=None, invert=False, store_points=True,
-                           report=None, description=None):
-        """
-        Read a Ziva rig (scene through zBuilder, or a .zBuilder file) into FEMSolver rig nodes: same nodes, attribute
-        names and enum values as a FEMSolver rig (the Ziva -> FEMSolver conversion is a build of this builder).
-
-        :param zbuilder_file: .zBuilder file (no animation keys, no geometry stored), the open scene when None.
-        :param description: Rig already read from a .ma file (readers.ziva_ma.read_ma), the open scene being that file
-                            without its Ziva nodes (readers.ziva_ma.strip_ziva): no Ziva plugin needed.
-        :return: Report.
-        """
-        from .readers import ziva
-        report = report or Report()
-        from_scene = False
-        if description is not None:
-            first = (description.get("solvers") or [description["solver"]])[0]
-            start = ((first.get("transform") or {}).get("attrs") or {}).get("startFrame")
-            kind, solvers = "ziva", []
-        elif zbuilder_file:
-            description = ziva.read_zbuilder_file(zbuilder_file)
-            kind, start, solvers = "zbuilder", None, []
-        else:
-            solvers = cmds.ls(type="zSolverTransform") or []
-            start = cmds.getAttr(solvers[0] + ".startFrame") if solvers and \
-                cmds.objExists(solvers[0] + ".startFrame") else cmds.playbackOptions(query=True, minTime=True)
-            # each zSolver read at its start frame
-            description = ziva.read_scene()
-            from_scene = True
-            kind = "ziva"
-        description["source"] = {"kind": kind, "scene": cmds.file(query=True, sceneName=True) or "",
-                                  "maya_version": cmds.about(version=True), "date": time.strftime("%Y-%m-%d %H:%M:%S"),
-                                  "start_frame": start, "solver": solvers[0] if solvers else None}
-        meta, _, nodes = serialize.from_description(description, report)
-        self.meta = meta
-        self.meta["source"] = kind
-        if from_scene:
-            self.meta["time_unit"] = scene.frames_per_second()
-        self.nodes = [base.node_class(n["type"]).from_dict(n) for n in nodes]
-        if kind == "ziva":
-            rig_meshes = []
-            for node in self.nodes:
-                rig_meshes.extend(m for m in node.meshes() if m and m not in rig_meshes)
-            rctx = ReadContext(report)
-            deformers = [base.node_class(f.type).read(f, rctx) for f in
-                         fem_reader.scan_deformers(rig_meshes, DEFORMER_TYPES, report)]
-            self.nodes = deformers + self.nodes
-        if meshes or categories or invert:
-            self.nodes = self.items(categories=categories, meshes=meshes, invert=invert)
-        if kind == "ziva":
-            self.store_geometry(store_points, report)
-        else:
-            report.warn("{} is a file: no geometry stored, the maps need the same topology".format(zbuilder_file))
-        report.note("retrieved {} rig: {}".format(kind, self.stats()))
-        return report
-
     def store_geometry(self, store_points=True, report=None):
         """Read the rest geometry of every mesh / curve the nodes refer to (and the meshes of their maps)."""
         wanted = {}

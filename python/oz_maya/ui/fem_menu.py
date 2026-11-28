@@ -401,7 +401,7 @@ def _refresh_draw_toggles():
 
 
 def _build_transfer_menu(menu):
-    """FEM Transfer menu: scene / rig export, import, mirror, copy / paste and Ziva conversion."""
+    """FEM Transfer menu: scene / rig export, import, mirror, copy / paste, and the sections of the transfer packages."""
     _section("Export", menu)
     _item("Export Scene...", fem_actions.export_scene, "Export the solver scene to JSON (femExport): simulates up to the end of the playback range", menu)
     _item("Export Rig...", fem_actions.export_rig, "Save the rig of the open scene to a .ozrig (or JSON) file", menu)
@@ -426,9 +426,6 @@ def _build_transfer_menu(menu):
     _item("Rename FEM Nodes", fem_actions.rename_rig_nodes, "Name the FEM nodes after their meshes", menu)
     _item("Clean Scene", fem_actions.clean_rig_scene, "Delete the FEM nodes connected to no solver", menu)
 
-    _section("Ziva", menu)
-    _item("Convert Ziva Rig (scene)...", fem_actions.convert_ziva_scene, "Convert the Ziva rig of the open scene to a FEM rig (deletes the Ziva nodes)", menu)
-    _item("Rebuild from zBuilder...", fem_actions.rebuild_from_zbuilder, "Rebuild a FEM rig from a .zBuilder file (the meshes must be in the scene)", menu)
 
     for key in sorted(_TRANSFER_SECTIONS):
         _TRANSFER_SECTIONS[key](menu)

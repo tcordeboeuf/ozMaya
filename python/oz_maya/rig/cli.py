@@ -1,15 +1,12 @@
 """
-cli.py - Batch entry point of the rig commands (mayapy, FEMSolver and Ziva in the environment). ::
+cli.py - Batch entry point of the rig commands (mayapy, the solver and ozMaya in the environment). ::
 
-    mayapy -m oz_maya.rig.cli save <scene.ma> <rig.json> [--source auto|ziva|fem] [--solver NAME]
+    mayapy -m oz_maya.rig.cli save <scene.ma> <rig.json> [--source auto|fem|<rig source>] [--solver NAME]
                                       [--category C]... [--mesh M]... [--invert] [--no-points]
     mayapy -m oz_maya.rig.cli load <scene.ma> <rig.json> <out.ma> [--namespace NS] [--prefix P] [--suffix S]
                                       [--replace REGEX=REPL]... [--category C]... [--mesh M]... [--skip C]... [--update-only]
                                       [--no-interpolation] [--no-align] [--keep-excitation-drivers]
     mayapy -m oz_maya.rig.cli mirror <scene.ma> <out.ma> [--source-side REGEX] [--target-side REPL] [--axis x]
-    mayapy -m oz_maya.rig.cli convert <ziva.ma> <fem.ma> [--category C]... [--invert] [--keep-excitation-drivers]
-    mayapy -m oz_maya.rig.cli convert-ma <ziva.ma> <fem.ma> [--category C]... [--invert] [--no-excitation-drivers]
-                                      (no Ziva plugin: the rig is read from the .ma text)
     mayapy -m oz_maya.rig.cli diff <a.json> <b.json> [--common-attrs]
 
 Exit code 0 on success, 1 on error (diff: 1 when different).
@@ -28,7 +25,7 @@ def _parser():
     save = commands.add_parser("save")
     save.add_argument("scene")
     save.add_argument("json")
-    save.add_argument("--source", default="auto", choices=("auto", "ziva", "fem"))
+    save.add_argument("--source", default="auto", help="auto, fem, or a rig source registered by a transfer package")
     save.add_argument("--solver", action="append")
     save.add_argument("--category", action="append")
     save.add_argument("--mesh", action="append")
@@ -56,18 +53,6 @@ def _parser():
     mirror.add_argument("--source-side", default="_L$")
     mirror.add_argument("--target-side", default="_R")
     mirror.add_argument("--axis", default="x")
-    convert = commands.add_parser("convert")
-    convert.add_argument("scene")
-    convert.add_argument("output")
-    convert.add_argument("--category", action="append")
-    convert.add_argument("--invert", action="store_true")
-    convert.add_argument("--keep-excitation-drivers", action="store_true")
-    convert_ma = commands.add_parser("convert-ma")
-    convert_ma.add_argument("scene")
-    convert_ma.add_argument("output")
-    convert_ma.add_argument("--category", action="append")
-    convert_ma.add_argument("--invert", action="store_true")
-    convert_ma.add_argument("--no-excitation-drivers", action="store_true")
     diff = commands.add_parser("diff")
     diff.add_argument("a")
     diff.add_argument("b")
@@ -75,12 +60,13 @@ def _parser():
     return parser
 
 
-def _open_scene(path, load_ziva):
+def _open_scene(path, plugins=()):
+    """Open a scene with the femSolver plug-in and the given plug-ins (a missing one is skipped)."""
     # absolute: Maya resolves relative file paths against the current project, not the working directory
     path = os.path.abspath(path)
-    if load_ziva:
+    for plugin in plugins:
         try:
-            cmds.loadPlugin("ziva", quiet=True)
+            cmds.loadPlugin(plugin, quiet=True)
         except RuntimeError:
             pass
     if not cmds.pluginInfo("femSolver", query=True, loaded=True):
@@ -125,13 +111,13 @@ def main(argv):
 
     args = _parser().parse_args(argv)
     if args.command == "save":
-        _open_scene(args.scene, args.source in ("auto", "ziva"))
+        _open_scene(args.scene)
         _, report = commands.save(os.path.abspath(args.json), solvers=args.solver, meshes=args.mesh,
                                   categories=args.category, invert=args.invert, store_points=not args.no_points,
                                   source=args.source)
         _print_report(report)
     elif args.command == "load":
-        _open_scene(args.scene, False)
+        _open_scene(args.scene)
         mapper = NameMapper(namespace=args.namespace, prefix=args.prefix, suffix=args.suffix,
                             regex=[tuple(r.split("=", 1)) for r in args.replace])
         report = commands.load(os.path.abspath(args.json), categories=args.category, meshes=args.mesh,
@@ -141,19 +127,8 @@ def main(argv):
         _print_report(report)
         _save_scene(args.output)
     elif args.command == "mirror":
-        _open_scene(args.scene, False)
+        _open_scene(args.scene)
         report = commands.mirror(rule=SideRule(args.source_side, args.target_side), axis=args.axis)
-        _print_report(report)
-        _save_scene(args.output)
-    elif args.command == "convert":
-        _open_scene(args.scene, True)
-        _, report = commands.convert_ziva(categories=args.category, invert=args.invert,
-                                          keep_drivers=args.keep_excitation_drivers)
-        _print_report(report)
-        _save_scene(args.output)
-    elif args.command == "convert-ma":
-        _, report = commands.convert_ziva_ma(os.path.abspath(args.scene), categories=args.category, invert=args.invert,
-                                             keep_drivers=not args.no_excitation_drivers)
         _print_report(report)
         _save_scene(args.output)
     elif args.command == "diff":

@@ -1,7 +1,7 @@
 """
 commands.py - High level rig commands (no UI): the FEM menu, the CLI and the scripts only call these. ::
 
-    save(path, ...)                 rig of the scene (FEM or Ziva, or a filtered part) -> JSON
+    save(path, ...)                 rig of the scene (FEM, or of another solver through its transfer package) -> JSON
     load(path, ...)                 JSON -> rig in the scene (create what is missing, update the rest)
     retrieve_from_file(path)        JSON -> Builder (nothing built), retrieve_from_scene(...) scene -> Builder
     build(builder, ...)             Builder -> rig in the scene, bones=False... choose what is built
@@ -17,16 +17,10 @@ commands.py - High level rig commands (no UI): the FEM menu, the CLI and the scr
     merge_solvers(solvers, into)    move the rigs of several solvers into one
     rename_nodes(solvers)           FEM nodes named after their meshes (<mesh>_tTissue...)
     clean_scene()                   delete the FEM nodes connected to no solver
-    convert_ziva(in_place)          Ziva rig of the scene -> FEM rig
-    convert_ziva_utilities()        Ziva utility nodes of the scene -> their Oz clone (zPolyCombine -> tPolyCombine)
-    convert_ziva_ma(path)           Ziva .ma file -> FEM rig, without the Ziva plugin (rig read from the file text)
-    rebuild_from_zbuilder(path)     .zBuilder file -> FEM rig
 
 Every command returns a Report (report.as_dict() for a plain dict) or (Builder, Report).
 """
-import os
 import re
-import tempfile
 
 from ._maya import cmds
 from ._maya import om
@@ -67,15 +61,29 @@ def _builder(source, report):
     return builder
 
 
+# Readers of the rigs of another solver, registered by their transfer package when it loads: {name: (label, detect, retrieve)}.
+# detect() tells whether the open scene holds such a rig; retrieve(builder, source_file=None, meshes=, categories=, invert=,
+# store_points=, report=) reads it (source_file: a file of that solver read instead of the scene).
+_SOURCES = {}
+
+
+def register_source(name, label, detect, retrieve):
+    """A rig source of another solver for save(): a transfer package calls it when it loads."""
+    _SOURCES[name] = (label, detect, retrieve)
+
+
 def _source_kind(source):
     if source != "auto":
+        if source != "fem" and source not in _SOURCES:
+            raise RuntimeError("No reader of the {!r} rigs: its transfer package is not loaded".format(source))
         return source
-    has_ziva = "zSolver" in (cmds.allNodeTypes() or []) and bool(cmds.ls(type="zSolver"))
+    found = [name for name, (_label, detect, _retrieve) in sorted(_SOURCES.items()) if detect()]
     has_fem = bool(cmds.ls(type="tSolverTransform"))
-    if has_ziva and has_fem:
-        raise RuntimeError("The scene holds both a Ziva and a FEM rig: give source='ziva' or source='fem'")
+    if found and has_fem:
+        raise RuntimeError("The scene holds both a {} and a FEM rig: give source='{}' or source='fem'".format(
+            _SOURCES[found[0]][0], found[0]))
     # no rig at all: FEM reading (Maya deformers of the given meshes only)
-    return "ziva" if has_ziva else "fem"
+    return found[0] if found else "fem"
 
 
 # -----------------------------------------------------------------------
@@ -83,7 +91,7 @@ def _source_kind(source):
 # -----------------------------------------------------------------------
 
 def save(path, solvers=None, meshes=None, selection=False, categories=None, invert=False, store_points=True,
-         source="auto", zbuilder_file=None):
+         source="auto", source_file=None):
     """
     Write the rig of the open scene to a JSON file.
     :param solvers: tSolverTransform names, every solver when None.
@@ -92,17 +100,22 @@ def save(path, solvers=None, meshes=None, selection=False, categories=None, inve
     :param categories: Categories / aspects saved (nodes.base.CATEGORIES, ASPECTS), everything when None.
     :param invert: Save what the filters reject.
     :param store_points: Store the rest geometry of meshes and curves (maps, missing geometry created); False: signature only.
-    :param source: "fem", "ziva" or "auto" (the rig type of the scene).
-    :param zbuilder_file: Read this .zBuilder file instead of the scene (Ziva).
+    :param source: "fem", a registered rig source of another solver (register_source) or "auto" (the rig type of the scene).
+    :param source_file: A file of that source read instead of the scene (the only registered source when source is "auto").
     :return: (Builder, Report).
     """
     report = Report()
     builder = Builder()
     if selection:
         meshes = (meshes or []) + selected_meshes()
-    if zbuilder_file or _source_kind(source) == "ziva":
-        builder.retrieve_from_ziva(zbuilder_file=zbuilder_file, meshes=meshes, categories=categories, invert=invert,
-                                   store_points=store_points, report=report)
+    kind = _source_kind(source)
+    if source_file and kind == "fem":
+        if len(_SOURCES) != 1:
+            raise RuntimeError("source_file needs the name of its rig source (registered: {})".format(sorted(_SOURCES)))
+        kind = next(iter(_SOURCES))
+    if kind != "fem":
+        _SOURCES[kind][2](builder, source_file=source_file, meshes=meshes, categories=categories, invert=invert,
+                          store_points=store_points, report=report)
     else:
         builder.retrieve_from_scene(solvers=solvers, meshes=meshes, categories=categories, invert=invert,
                                     store_points=store_points, report=report)
@@ -759,159 +772,3 @@ def clean_scene():
         report.note("deleted {} orphan FEM node(s): {}".format(len(orphans), orphans))
     _prune_solver_inputs()
     return report
-
-
-# -----------------------------------------------------------------------
-# Ziva
-# -----------------------------------------------------------------------
-
-# Deletion order of the Ziva nodes (deformers first, the solver transform last). The Maya fields are kept.
-_ZIVA_NODE_TYPES = ["zRivetToBone", "zFieldAdaptor", "zEmbedder", "zAttachment", "zFiber", "zLineOfAction", "zRestShape",
-                    "zMaterial", "zTet", "zCloth", "zTissue", "zBone", "zGeo", "zCacheTransform"]
-
-
-def delete_ziva():
-    """Delete every Ziva node of the scene (rivet locators included)."""
-    for locator in cmds.ls(type="zRivetToBoneLocator") or []:
-        cmds.delete(cmds.listRelatives(locator, parent=True) or locator)
-    for node_type in _ZIVA_NODE_TYPES:
-        nodes = cmds.ls(type=node_type) or []
-        if nodes:
-            cmds.delete(nodes)
-    solvers = cmds.ls(type="zSolverTransform") or []
-    if solvers:
-        cmds.delete(solvers)
-
-
-def _ziva_nodes_of_type(node_type):
-    """Nodes of a Ziva type, with or without the Ziva plugin (an unknown node keeps its real class name)."""
-    nodes = list(cmds.ls(type=node_type) or []) if node_type in (cmds.allNodeTypes() or []) else []
-    for node in cmds.ls(type="unknown") or []:
-        if cmds.unknownNode(node, query=True, realClassName=True) == node_type:
-            nodes.append(node)
-    return nodes
-
-
-def convert_ziva_utilities(report=None):
-    """
-    Replace the Ziva utility nodes of the scene that have an Oz clone (zPolyCombine -> tPolyCombine), with or without
-    the Ziva plugin: same name, same inputs at the same logical indices, same output connections. A Ziva node left
-    without its plugin keeps the output stored in the file: a mesh it feeds (e.g. a combined bone) stops moving.
-    The Ziva utility nodes without a clone are reported, not changed.
-    :return: Report.
-    """
-    from .readers.ziva_tables import ZIVA_UTILITY_CLONES, ZIVA_UTILITY_OTHERS
-    report = report or Report()
-    load_plugin()
-    for ziva_type, (oz_type, renamed) in sorted(ZIVA_UTILITY_CLONES.items()):
-        for node in _ziva_nodes_of_type(ziva_type):
-            if cmds.referenceQuery(node, isNodeReferenced=True):
-                report.skip("{} {}".format(ziva_type, node), "referenced node, convert it in the referenced file")
-                continue
-            connections = []
-            for ziva_attr, oz_attr in renamed.items():
-                pairs = cmds.listConnections(node + "." + ziva_attr, source=True, destination=False, plugs=True,
-                                             connections=True) or []
-                for destination, source in zip(pairs[0::2], pairs[1::2]):
-                    index = re.search(r"\[(\d+)\]$", destination)
-                    connections.append((source, "{{}}.{}[{}]".format(oz_attr, index.group(1)) if index
-                                        else "{{}}.{}".format(oz_attr)))
-            pairs = cmds.listConnections(node + ".output", source=False, destination=True, plugs=True,
-                                         connections=True) or []
-            outputs = [destination for destination in pairs[1::2]]
-            name = node.split("|")[-1]
-            # outputs moved before the delete: a node left without input (e.g. a groupParts) is deleted with it
-            clone = cmds.createNode(oz_type, name=name + "_oz")
-            for source, destination in connections:
-                cmds.connectAttr(source, destination.format(clone), force=True)
-            for destination in outputs:
-                cmds.connectAttr(clone + ".output", destination, force=True)
-            cmds.lockNode(node, lock=False)
-            cmds.delete(node)
-            clone = cmds.rename(clone, name)
-            report.created_node("{} {} ({} inputs, {} outputs)".format(ziva_type, name, len(connections),
-                                                                        len(outputs)), clone)
-    for ziva_type in ZIVA_UTILITY_OTHERS:
-        nodes = _ziva_nodes_of_type(ziva_type)
-        if nodes:
-            report.warn("{} {} left as is (no Oz clone): {}".format(len(nodes), ziva_type, nodes[:10]))
-    return report
-
-
-def convert_ziva(in_place=True, keep_drivers=False, backend="sofa", categories=None, invert=False):
-    """
-    Convert the Ziva rig of the open scene into a FEM rig.
-    In place, the Ziva nodes are deleted; the riveted curves are frozen first in the shape Ziva holds at the start
-    frame (a deleted zRivetToBone lets its curve go back to its bind shape): a scene step, nothing is stored.
-    :param in_place: Delete the Ziva rig and build the FEM one in the same scene; False only builds next to it.
-    :return: (Builder, Report).
-    """
-    report = Report()
-    load_plugin()
-    builder = Builder()
-    builder.retrieve_from_ziva(categories=categories, invert=invert, report=report)
-    if in_place:
-        curves = set(n.refs["curve"] for n in builder.nodes if n.TYPE == "tRivetToBone")
-        frozen = dict((c, [cmds.xform("{}.cv[{}]".format(c, i), query=True, worldSpace=True, translation=True)
-                           for i in range(len(cmds.getAttr(c + ".cv[*]")))]) for c in curves if cmds.objExists(c))
-        for node in builder.nodes:
-            driver = node.data.get("driver") if node.TYPE == "tFiber" else None
-            plug = node.name + ".excitation"
-            if driver and cmds.objExists(plug) and cmds.isConnected(driver, plug):
-                # Maya deletes such utility nodes together with the zFiber otherwise
-                cmds.disconnectAttr(driver, plug)
-        delete_ziva()
-        convert_ziva_utilities(report)
-        moved = 0
-        for curve, positions in frozen.items():
-            for index, position in enumerate(positions):
-                component = "{}.cv[{}]".format(curve, index)
-                current = cmds.xform(component, query=True, worldSpace=True, translation=True)
-                if max(abs(a - b) for a, b in zip(current, position)) > 1e-6:
-                    cmds.xform(component, worldSpace=True, translation=position)
-                    moved += 1
-        if moved:
-            report.note("{} riveted CVs frozen in their Ziva start frame shape".format(moved))
-    builder.build(backend=backend, keep_drivers=keep_drivers, report=report)
-    return builder, report
-
-
-def convert_ziva_ma(path, keep_drivers=True, backend="sofa", categories=None, invert=False):
-    """
-    Convert the Ziva rig of a Maya ASCII file without the Ziva plugin: the rig is read from the file text
-    (readers.ziva_ma.read_ma), a copy without the Ziva nodes (readers.ziva_ma.strip_ziva, temporary folder) is opened
-    and the FEM rig is built in it. The native Maya nodes are kept: the excitation drivers are reconnected to the
-    fibers by default. The riveted curves keep their bind shape (Ziva is not there to evaluate the rivets).
-    :param path: Ziva scene (.ma).
-    :return: (Builder, Report); the open scene is the converted one, unsaved.
-    """
-    from .readers import ziva_ma
-    report = Report()
-    description, notes = ziva_ma.read_ma(path)
-    for note in notes:
-        report.warn(note)
-    stripped = os.path.join(tempfile.mkdtemp(prefix="oz_ziva_ma_"), os.path.basename(path))
-    summary = ziva_ma.strip_ziva(path, stripped)
-    report.note("{} Ziva nodes stripped from the file, {} geometry connections rewired".format(
-        sum(summary["removed"].values()), summary["rewired"]))
-    for node_type, count in sorted(summary["cloned"].items()):
-        report.note("{} {} converted to their Oz clone".format(count, node_type))
-    if summary["utility_removed"]:
-        report.warn("Ziva utility nodes without an Oz clone, removed with the rig: {}".format(
-            summary["utility_removed"][:10]))
-    load_plugin()
-    cmds.file(stripped, open=True, force=True)
-    builder = Builder()
-    builder.retrieve_from_ziva(categories=categories, invert=invert, report=report, description=description)
-    builder.build(backend=backend, keep_drivers=keep_drivers, report=report)
-    return builder, report
-
-
-def rebuild_from_zbuilder(path, keep_drivers=False, backend="sofa", categories=None):
-    """Build a FEM rig from a .zBuilder file, in a scene that holds the meshes (and curves) of the rig."""
-    report = Report()
-    load_plugin()
-    builder = Builder()
-    builder.retrieve_from_ziva(zbuilder_file=path, categories=categories, report=report)
-    builder.build(backend=backend, keep_drivers=keep_drivers, report=report)
-    return builder, report

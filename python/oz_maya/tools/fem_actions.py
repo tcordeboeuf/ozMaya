@@ -1812,7 +1812,8 @@ def _rig_file(caption, mode, ok):
 
 
 def export_rig(selection=False):
-    """Save the rig of the open scene (FEM or Ziva) to a .ozrig or JSON file (rig.commands.save)."""
+    """Save the rig of the open scene (FEM, or of another solver through its transfer package) to a .ozrig or JSON file
+    (rig.commands.save)."""
     path = _rig_file("Export Rig", 0, "Export")
     if not path:
         return
@@ -1981,46 +1982,6 @@ def clean_rig_scene():
     """Delete the FEM nodes connected to no solver."""
     from ..rig import commands
     _rig_report("scene cleaned", commands.clean_scene())
-
-
-def convert_ziva_scene():
-    """Convert the Ziva rig of the open scene to a FEM rig (the Ziva nodes are deleted), after confirmation."""
-    answer = cmds.confirmDialog(
-        title="FEM - Convert Ziva Rig",
-        message="Convert the Ziva rig of this scene to a FEM rig?\nThe Ziva nodes are deleted (save the scene first).",
-        button=["Convert", "Cancel"],
-        defaultButton="Cancel",
-        cancelButton="Cancel",
-        dismissString="Cancel",
-    )
-    if answer != "Convert":
-        return
-    from ..rig import commands
-    try:
-        _, report = commands.convert_ziva()
-    except RuntimeError as exc:
-        _error("Ziva conversion failed: {}".format(exc))
-        return
-    _rig_report("Ziva rig converted", report)
-
-
-def rebuild_from_zbuilder():
-    """Rebuild a FEM rig from a .zBuilder file, the meshes of the rig must be in the scene."""
-    paths = cmds.fileDialog2(
-        caption="Rebuild FEM Rig from zBuilder",
-        fileMode=1,
-        fileFilter="zBuilder (*.zBuilder)",
-        okCaption="Rebuild",
-    )
-    if not paths:
-        return
-    from ..rig import commands
-    try:
-        _, report = commands.rebuild_from_zbuilder(paths[0])
-    except RuntimeError as exc:
-        _error("zBuilder rebuild failed: {}".format(exc))
-        return
-    _rig_report("rig rebuilt from zBuilder", report)
 
 
 def show_help():
