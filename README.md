@@ -30,7 +30,7 @@ every file format is in the solver package (`OzSim.dll`, the Python layer `oz`).
 The plug-in links Maya only: the solver DLLs are loaded at run time (`LoadLibraryExW`), found in `<OZ_SOLVER_ROOT>/bin`, and their
 version is checked (minimum `OzSim 0.43`, same major). Nothing of the solver sources is read by the build.
 
-**Rez package:** `requires = ["FEMSolver-dev"]` (a release requires `ozSolver-<min>+<max>`, never dev). It adds `MAYA_MODULE_PATH`,
+**Rez package:** `requires = ["ozSolver-dev"]` (a release requires `ozSolver-<min>+<max>`, never dev). It adds `MAYA_MODULE_PATH`,
 `MAYA_SHELF_PATH`, `XBMLANGPATH` (its icons, then `$OZ_SOLVER_ROOT/icons`) and `PYTHONPATH` (`python`, `scripts`).
 
 ## Build and test
@@ -40,5 +40,5 @@ python cpp/build.py --maya-version 2026        # then 2023: plug-ins/<maya>/femS
 python tools/run_tests.py                      # test_oz_draw_renderer (no Maya needed to run it)
 ```
 
-Run Maya with `rez env maya-2026_plugin maya_local-2026 FEMSolver-dev ozMaya-dev -- maya`. The Maya harness and the rig tests live
+Run Maya with `rez env maya-2026_plugin maya_local-2026 ozSolver-dev ozMaya-dev -- maya`. The Maya harness and the rig tests live
 in the solver package (`tools/oz_sim_harness/run_harness.py --maya 2026`). The documentation is the site of the solver package.

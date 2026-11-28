@@ -23,7 +23,7 @@ import sys
 
 DEV = os.path.dirname(os.path.abspath(__file__))
 NAME = "ozMaya"
-SOLVER = "FEMSolver"   # the solver package (ozSolver after its rename)
+SOLVER = "ozSolver"   # the solver package (ozSolver after its rename)
 SOLVER_DEV = os.path.join(os.path.dirname(os.path.dirname(DEV)), SOLVER, "dev")
 ROBOCOPY = ["/MIR", "/R:1", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"]
 

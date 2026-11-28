@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 CPP_DIR = Path(__file__).resolve().parent
-DEFAULT_SOLVER = Path("F:/rez_env/packages/soleuProd/FEMSolver/dev")
+DEFAULT_SOLVER = Path("F:/rez_env/packages/soleuProd/ozSolver/dev")
 
 
 def run(cmd, cwd):
