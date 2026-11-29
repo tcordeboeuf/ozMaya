@@ -1,7 +1,7 @@
 """
 release.py - Copy ozMaya (dev) into <package>/<version> as one movable Maya module (release.bat calls it).
 
-    python release.py --solver-version 0.0.12 [version] [--dest DIR] [--yes]
+    python release.py [version] [--dest DIR] [--yes]
 
 Layout of the release::
 
@@ -12,7 +12,9 @@ Layout of the release::
 
 The folder moves as a block (the .mod paths are relative). icons/ holds the Maya icons of this package and a copy of the node
 icons of the solver package (shared by every host, read from its dev icons/), so the release reads nothing of another package for
-its icons. --solver-version: the solver release this one runs on (requires <solver>-<v>+<next minor>; never dev).
+its icons. version: read from dev/package.py when not given. It is 0.<major>.<minor> of the oldest OzSim.dll the plug-in
+accepts (kMinMajor / kMinMinor of its loader), then 0.0.43a, 0.0.43b... while that minimum stays; the release requires
+<solver>-0.<major>.<minor>+<0.<major + 1>, and a solver release that satisfies it must exist (docs/dev/decisions.rst).
 """
 import argparse
 import datetime
@@ -25,6 +27,8 @@ DEV = os.path.dirname(os.path.abspath(__file__))
 NAME = "ozMaya"
 SOLVER = "ozSolver"   # the solver package (ozSolver after its rename)
 SOLVER_DEV = os.path.join(os.path.dirname(os.path.dirname(DEV)), SOLVER, "dev")
+# the oldest OzSim.dll this package accepts (kMinMajor / kMinMinor): it gives the version of the release
+MINIMUM_SOURCE = os.path.join(DEV, "cpp", "src", "dll_loader", "OzSimLoader.cpp")
 ROBOCOPY = ["/MIR", "/R:1", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"]
 
 
@@ -46,9 +50,40 @@ def robocopy(src, dst, options, mirror=True):
     return subprocess.call(["robocopy", src, dst] + flags + options) < 8
 
 
-def next_minor(version):
-    parts = [int(p) for p in version.split(".")[:2]] + [0, 0]
-    return "%d.%d" % (parts[0], parts[1] + 1)
+def contract_minimum():
+    """(major, minor) of the oldest OzSim.dll this package accepts (kMinMajor / kMinMinor of MINIMUM_SOURCE), or None."""
+    text = open(MINIMUM_SOURCE, encoding="utf-8").read()
+    major, minor = re.search(r"kMinMajor\s*=\s*(\d+)", text), re.search(r"kMinMinor\s*=\s*(\d+)", text)
+    return (int(major.group(1)), int(minor.group(1))) if major and minor else None
+
+
+def solver_releases(minimum):
+    """The releases of the solver package (folders next to its dev) that accept this minimum: 0.<major>.<minor >= m>[letters]."""
+    root = os.path.dirname(os.path.abspath(SOLVER_DEV))
+    pattern = re.compile(r"^0\.%d\.(\d+)[a-z]*$" % minimum[0])
+    names = os.listdir(root) if os.path.isdir(root) else []
+    return sorted(n for n in names if pattern.match(n) and int(pattern.match(n).group(1)) >= minimum[1]
+                  and os.path.isfile(os.path.join(root, n, "package.py")))
+
+
+def check_versions(version, has_dest):
+    """The requires of this release, after checking the version rule (docs/dev/decisions.rst, package versions); None if refused."""
+    minimum = contract_minimum()
+    if not minimum:
+        print("[release] ERROR: no kMinMajor / kMinMinor in %s" % MINIMUM_SOURCE)
+        return None
+    base = "0.%d.%d" % minimum
+    if not re.match(r"^%s[a-z]*$" % re.escape(base), version):
+        print("[release] ERROR: %s does not follow the minimum OzSim %d.%d of this package: release %s, or %sa, %sb... while the "
+              "minimum stays" % (version, minimum[0], minimum[1], base, base, base))
+        return None
+    if not solver_releases(minimum):
+        text = "no release of %s %s or later next to %s: release the solver first" % (SOLVER, base, SOLVER_DEV)
+        if not has_dest:
+            print("[release] ERROR: " + text)
+            return None
+        print("[release] WARNING: " + text + " (test release with --dest)")
+    return "%s-%s+<0.%d" % (SOLVER, base, minimum[0] + 1)
 
 
 def module_file(version, mayas):
@@ -63,12 +98,12 @@ def module_file(version, mayas):
     return "\n".join(lines)
 
 
-def package_py(version, solver_version):
+def package_py(version, requires):
     return '''name = "%s"
 version = "%s"
 authors = ["Tristan Cordeboeuf"]
 description = "Oz in Maya: femSolver.mll, the Oz Editor host, shelves, AE templates (release: oz.mod + oz/)."
-requires = ["%s-%s+<%s"]
+requires = ["%s"]
 
 path = "{root}"
 
@@ -79,19 +114,21 @@ def commands():
     env.MAYA_MODULE_PATH.append("{root}")
     # the Python side for a mayapy or a tool that imports oz_maya before Maya loads the modules
     env.PYTHONPATH.append("{root}/oz/python")
-''' % (NAME, version, SOLVER, solver_version, next_minor(solver_version))
+''' % (NAME, version, requires)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version", nargs="?")
-    parser.add_argument("--solver-version", required=True, help="the release of the solver package this one requires")
     parser.add_argument("--dest", default=None)
     parser.add_argument("--yes", action="store_true")
     args = parser.parse_args()
     version = args.version or dev_version()
-    if not version or "dev" in (version, args.solver_version):
-        print("[release] ERROR: give release versions (never dev)")
+    if not version or version == "dev":
+        print("[release] ERROR: give a release version (never dev)")
+        return 1
+    requires = check_versions(version, bool(args.dest))
+    if not requires:
         return 1
     mayas = sorted(m for m in os.listdir(os.path.join(DEV, "plug-ins"))
                    if os.path.isfile(os.path.join(DEV, "plug-ins", m, "femSolver.mll")))
@@ -103,8 +140,8 @@ def main():
         return 1
     dst = os.path.abspath(args.dest or os.path.join(os.path.dirname(DEV), version))
     sha, dirty = git("rev-parse", "--short", "HEAD") or "unknown", bool(git("status", "--porcelain", "-uno"))
-    print("[release] %s %s (Maya %s) -> %s, requires %s-%s (git %s%s)" % (NAME, version, ", ".join(mayas), dst, SOLVER,
-                                                                         args.solver_version, sha, ", dirty" if dirty else ""))
+    print("[release] %s %s (Maya %s) -> %s, requires %s (git %s%s)" % (NAME, version, ", ".join(mayas), dst, requires, sha,
+                                                                     ", dirty" if dirty else ""))
     if not args.yes and input("Release %s %s? [y/N] " % (NAME, version)).strip().lower() != "y":
         print("[release] cancelled")
         return 1
@@ -118,11 +155,11 @@ def main():
     # the shared node icons of the solver, added on top (not mirrored: they join the Maya icons)
     ok = robocopy(os.path.join(SOLVER_DEV, "icons"), os.path.join(oz, "icons"), ["/XD", "_tmp"], mirror=False) and ok
     open(os.path.join(dst, "oz.mod"), "w", encoding="utf-8", newline="\n").write(module_file(version, mayas))
-    open(os.path.join(dst, "package.py"), "w", encoding="utf-8", newline="").write(package_py(version, args.solver_version))
+    open(os.path.join(dst, "package.py"), "w", encoding="utf-8", newline="").write(package_py(version, requires))
     with open(os.path.join(dst, "RELEASE.txt"), "w", encoding="utf-8") as out:
-        out.write("%s %s\ndate   : %s\nsource : %s\ngit    : %s%s\nmaya   : %s\nsolver : %s-%s\n" % (
+        out.write("%s %s\ndate   : %s\nsource : %s\ngit    : %s%s\nmaya   : %s\nsolver : %s\n" % (
             NAME, version, datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), DEV, sha,
-            "\ndirty  : uncommitted changes released" if dirty else "", " ".join(mayas), SOLVER, args.solver_version))
+            "\ndirty  : uncommitted changes released" if dirty else "", " ".join(mayas), requires))
     if not ok:
         print("[release] FAILED - see the robocopy errors above (Maya still running?)")
         return 1
