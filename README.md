@@ -21,7 +21,7 @@ every file format is in the solver package (`OzSim.dll`, the Python layer `oz`).
 
 | Dependency | Version | Used for |
 |---|---|---|
-| **Oz solver** (rez package `FEMSolver`, to become `ozSolver`) | dev (OzSim 0.43 or later, same major) | at build: its SDK (`<solver>/lib/cmake/OzSolver`: headers, `OzMeshTools.lib`, `OzHostCommon.lib`); at run time: `<OZ_SOLVER_ROOT>/bin` (OzSim.dll and the DLLs), the Python layer `oz`, the Oz node icons |
+| **Oz solver** (rez package `ozSolver`) | dev (OzSim 0.43 or later, same major) | at build: its SDK (`<solver>/lib/cmake/OzSolver`: headers, `OzMeshTools.lib`, `OzHostCommon.lib`); at run time: `<OZ_SOLVER_ROOT>/bin` (OzSim.dll and the DLLs), the Python layer `oz`, the Oz node icons |
 | Autodesk Maya + devkit | 2023 and 2026 (one `.mll` per version) | `femSolver.mll` (Maya libraries and the Qt of Maya) |
 | Visual Studio 2022 (MSVC v143) | 17.x | build |
 | CMake | 3.26 or later | build |
