@@ -7,3 +7,10 @@ cpp/build/
 *.exp
 *.lib
 *.log
+
+# private and local files, never published (CLAUDE.md imports claude/rules/local.md)
+claude/
+.claude/
+.vscode/
+package.py
+*.code-workspace
