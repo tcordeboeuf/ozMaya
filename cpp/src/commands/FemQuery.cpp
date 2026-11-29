@@ -326,23 +326,21 @@ Scope resolve(const MSelectionList& items, bool& sceneHasSolver)
 MString canonical_type(const MString& type)
 {
     static const char* kTypes[][2] = {
-        { "tGeo", "tGeo" },           { "zGeo", "tGeo" },
-        { "tTissue", "tTissue" },     { "zTissue", "tTissue" },
+        { "tGeo", "tGeo" },
+        { "tTissue", "tTissue" },
         { "tFat", "tFat" },
         { "tFatProject", "tFatProject" },
-        { "tBone", "tBone" },         { "zBone", "tBone" },
-        { "tCloth", "tCloth" },       { "zCloth", "tCloth" },
-        { "tTets", "tTets" },         { "zTet", "tTets" },
-        { "tMaterial", "tMaterial" }, { "zMaterial", "tMaterial" },
-        { "tFiber", "tFiber" },       { "zFiber", "tFiber" },
-        { "tAttachment", "tAttachment" }, { "zAttachment", "tAttachment" },
-        { "tRestShape", "tRestShape" },   { "zRestShape", "tRestShape" },
-        { "tSolverShape", "tSolverShape" }, { "zSolver", "tSolverShape" },
+        { "tBone", "tBone" },
+        { "tCloth", "tCloth" },
+        { "tTets", "tTets" },
+        { "tMaterial", "tMaterial" },
+        { "tFiber", "tFiber" },
+        { "tAttachment", "tAttachment" },
+        { "tRestShape", "tRestShape" },
+        { "tSolverShape", "tSolverShape" },
         { "sofaSolverShape", "sofaSolverShape" },
-        { "tSolverTransform", "tSolverTransform" }, { "zSolverTransform", "tSolverTransform" },
-        { "tEmbedder", "tEmbedder" }, { "zEmbedder", "tEmbedder" },
-        // Reference caches have no equivalent here: valid types that never match
-        { "zCache", "zCache" }, { "zCacheTransform", "zCacheTransform" },
+        { "tSolverTransform", "tSolverTransform" },
+        { "tEmbedder", "tEmbedder" },
     };
     for (const auto& t : kTypes)
         if (type == t[0]) return t[1];
@@ -351,8 +349,7 @@ MString canonical_type(const MString& type)
 
 bool is_solver_level_type(const MString& t)
 {
-    return t == "tSolverShape" || is_solver_shape_type(t) || t == "tSolverTransform" || t == "tEmbedder"
-        || t == "zCache" || t == "zCacheTransform";
+    return t == "tSolverShape" || is_solver_shape_type(t) || t == "tSolverTransform" || t == "tEmbedder";
 }
 
 std::vector<MObject> nodes_of_type(const Scope& scope, const MString& t)

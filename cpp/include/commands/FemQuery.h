@@ -35,11 +35,11 @@ namespace fem_query
     // no solver at all.
     Scope resolve(const MSelectionList& items, bool& sceneHasSolver);
 
-    // Canonical FEM node type of a -type value (reference z* names accepted), "" when unknown.
+    // Canonical FEM node type of a -type value (Oz node types only), "" when unknown.
     // Solver shapes: "tSolverShape" or the concrete sofaSolverShape.
     MString canonical_type(const MString& type);
 
-    bool is_solver_level_type(const MString& canonicalType);   // solver shape, transform, embedder, cache
+    bool is_solver_level_type(const MString& canonicalType);   // solver shape, transform, embedder
 
     // Nodes of the canonical type in the scope, in the reference order (bodies, then their chains)
     std::vector<MObject> nodes_of_type(const Scope& scope, const MString& canonicalType);
