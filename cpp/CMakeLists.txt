@@ -71,6 +71,16 @@ if (MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE /Zc:__cplusplus)   # required by the Qt 6 headers
 endif()
 
+# Linux: the C++20 sources of the plug-in, gcc of the Maya devkit (Rocky / RHEL 8+); no floating point contraction, as the
+# solver (cpp/CMakeLists.txt of ozSolver)
+if(NOT WIN32)
+    target_compile_options(${PROJECT_NAME} PRIVATE -ffp-contract=off "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=cpp/"
+        "-ffile-prefix-map=${OZ_SOLVER_ROOT_DIR}/=ozSolver/")
+    set_target_properties(${PROJECT_NAME} PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
+    target_link_options(${PROJECT_NAME} PRIVATE -Wl,--no-undefined)
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
 # IMPORTANT: no target_link_libraries to FEMGeom, SOFASolver or OzSim.
 # Le .mll resoud les symboles a runtime via LoadLibrary/GetProcAddress.
 
@@ -78,5 +88,8 @@ MAYA_PLUGIN(${PROJECT_NAME})
 
 install(TARGETS ${PROJECT_NAME} ${MAYA_TARGET_TYPE} DESTINATION plug-ins/${MAYA_VERSION})
 
-# Standalone tests of the plug-in sources (no Maya library linked): test_oz_draw_renderer
-add_subdirectory(tests)
+# Standalone tests of the plug-in sources (no Maya library linked): test_oz_draw_renderer (Windows: it aliases exported Maya
+# symbols by their MSVC names)
+if(WIN32)
+    add_subdirectory(tests)
+endif()

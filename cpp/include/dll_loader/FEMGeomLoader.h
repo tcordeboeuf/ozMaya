@@ -2,13 +2,13 @@
 
 #include "FEMGeom.h"
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "OzDynLib.h"
+#include <string>
 
 namespace femgeom_loader
 {
     // Resolves all symbols. Called once from initializePlugin.
-    bool load(const wchar_t* dll_path);
+    bool load(const std::string& dll_path);
     void unload();
 
     // Pointeurs resolus

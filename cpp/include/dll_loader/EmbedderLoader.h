@@ -1,11 +1,12 @@
 #pragma once
-#include <windows.h>
+#include "OzDynLib.h"
+#include <string>
 #include <embedder/embedder.h>
 
 // embedder.dll: the neutral embedder (oz_embed_*) the tEmbedder deformer calls
 namespace embedder_loader
 {
-    extern HMODULE s_hLib;
+    extern oz_dl::Handle s_hLib;
 
     extern decltype(&oz_embed_create)       create;
     extern decltype(&oz_embed_destroy)      destroy;
@@ -15,7 +16,7 @@ namespace embedder_loader
 
     inline void unload()
     {
-        if (s_hLib) { FreeLibrary(s_hLib); s_hLib = nullptr; }
+        if (s_hLib) { oz_dl::close(s_hLib); s_hLib = nullptr; }
         create      = nullptr;
         destroy     = nullptr;
         needs_bind  = nullptr;
@@ -23,13 +24,13 @@ namespace embedder_loader
         deform      = nullptr;
     }
 
-    inline bool load(const wchar_t* dll_path)
+    inline bool load(const std::string& dll_path)
     {
-        s_hLib = LoadLibraryExW(dll_path, nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        s_hLib = oz_dl::open(dll_path, oz_dl::Search::Default);
         if (!s_hLib) return false;
 
-#define LOAD_FN(name, sym) \
-        name = reinterpret_cast<decltype(name)>(GetProcAddress(s_hLib, sym)); \
+#define LOAD_FN(name, symbol) \
+        name = reinterpret_cast<decltype(name)>(oz_dl::sym(s_hLib, symbol)); \
         if (!name) { unload(); return false; }
 
         LOAD_FN(create,     "oz_embed_create")

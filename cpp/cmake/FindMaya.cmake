@@ -79,7 +79,11 @@ set(MAYA_INSTALL_BASE_PATH ${MAYA_INSTALL_BASE_DEFAULT} CACHE STRING
 set(MAYA_LOCATION ${MAYA_INSTALL_BASE_PATH}/maya${MAYA_VERSION}${MAYA_INSTALL_BASE_SUFFIX})
 
 # Maya include directory
+# MAYA_DEVKIT_LOCATION (the devkit of the Linux build, rez package mayaDevkit) first: the headers of the devkit, with the Qt
+# headers of Maya extracted next to them
 find_path(MAYA_INCLUDE_DIR maya/MFn.h
+    HINTS
+        $ENV{MAYA_DEVKIT_LOCATION}/include
     PATHS
         ${MAYA_LOCATION}
         $ENV{MAYA_LOCATION}

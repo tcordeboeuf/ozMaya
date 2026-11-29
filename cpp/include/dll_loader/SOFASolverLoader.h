@@ -2,13 +2,13 @@
 
 #include "ISOFASolver.h"
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "OzDynLib.h"
+#include <string>
 
 namespace sofasolver_loader
 {
     // Resolves all symbols. Called once from initializePlugin.
-    bool load(const wchar_t* dll_path);
+    bool load(const std::string& dll_path);
     void unload();
 
     // Process-wide entries: the only SOFASolver.dll calls of the plugin besides the link registry. Every SOFA scene

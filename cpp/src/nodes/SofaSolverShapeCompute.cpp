@@ -82,17 +82,31 @@
 #include <maya/MEventMessage.h>
 #include <maya/MViewport2Renderer.h>
 
-// FEM_SOFA_PROFILE memory marks: private bytes of the process (kernel32, without windows.h in this Maya unit)
+// FEM_SOFA_PROFILE memory marks: private bytes of the process (kernel32, without windows.h in this Maya unit; Linux: the
+// resident anonymous memory, RssAnon of /proc/self/status)
+#ifdef _WIN32
 extern "C" __declspec(dllimport) int __stdcall K32GetProcessMemoryInfo(void* process, void* counters, unsigned long cb);
+#else
+#include <cstdlib>
+#include <fstream>
+#endif
 
 namespace {
     double processPrivateMB()
     {
+#ifndef _WIN32
+        std::ifstream f("/proc/self/status");
+        std::string line;
+        while (std::getline(f, line))
+            if (line.compare(0, 8, "RssAnon:") == 0) return std::atof(line.c_str() + 8) / 1024.0;
+        return 0.0;
+#else
         struct { unsigned long cb, pageFaults; size_t peakWs, ws, qpPeakPaged, qpPaged, qpPeakNonPaged, qpNonPaged, pagefile,
                  peakPagefile, privateUsage; } c{};
         c.cb = (unsigned long)sizeof(c);
         if (!K32GetProcessMemoryInfo((void*)(intptr_t)-1, &c, c.cb)) return 0.0;   // -1: GetCurrentProcess pseudo handle
         return (double)c.privateUsage / 1048576.0;
+#endif
     }
 
     // Reference-solver subtissues (docs/theory/attachments.rst): tissues whose iParentTissue chain reaches an enabled body tissue

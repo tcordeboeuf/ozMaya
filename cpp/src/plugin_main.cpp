@@ -79,9 +79,14 @@
 #include <maya/MItDependencyNodes.h>
 #include <maya/MPlug.h>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <cwctype>
+#endif
+#include "OzDynLib.h"
+#include "dll_loader/OzLicenseCheck.h"
+#include <cstdlib>
 #include <filesystem>
 
 // kAfterOpen callback - applies the debugLevel stored in the scene
@@ -284,12 +289,25 @@ MStatus initializePlugin(MObject plugin)
     FEM_LOG("===== initializePlugin START =====");
     // OpenMP runtime of the solver DLLs: Maya's libiomp5md.dll, delay-loaded at their first OpenMP call, the wait policy set
     // per thread from the code (OzOmpRuntime.h, docs/dev/performance.rst); no process-wide setting is touched
+#ifdef _WIN32
     FEM_LOG(std::string("libiomp5md.dll ") + (GetModuleHandleW(L"libiomp5md.dll") ? "already loaded by the host" : "not loaded yet"));
+#endif
     MFnPlugin fnPlugin(plugin, "Tristan Cordeboeuf", "0.0.1", "Any");
 
     // The solver DLLs: <OZ_SOLVER_ROOT>/bin when the variable is set (the solver package lives apart from the plug-in), else the
     // bin/ of the package holding the .mll (<root>/plug-ins/<maya>/femSolver.mll -> <root>/bin)
     std::filesystem::path binDir;
+#ifndef _WIN32
+    // Linux: the libraries find their dependencies (bin/sofa, bin/omp) through their RPATH, nothing to add to a search path
+    {
+        const char* solverRoot = std::getenv("OZ_SOLVER_ROOT");
+        const std::string self = oz_dl::module_path(reinterpret_cast<const void*>(&initializePlugin));
+        if (solverRoot && *solverRoot)
+            binDir = std::filesystem::path(solverRoot) / "bin";
+        else if (!self.empty())
+            binDir = std::filesystem::path(self).parent_path().parent_path().parent_path() / "bin";
+    }
+#else
     {
         wchar_t mllPath[MAX_PATH];
         HMODULE hSelf = nullptr;
@@ -334,12 +352,13 @@ MStatus initializePlugin(MObject plugin)
             SetEnvironmentVariableW(L"PATH", path.c_str());
         }
     }
+#endif
     FEM_LOG(std::string("bin dir: ") + binDir.string());
 
     // 1. Charger FEMGeom.dll
     {
-        std::filesystem::path femgeomPath = binDir / L"FEMGeom.dll";
-        if (!femgeom_loader::load(femgeomPath.c_str()))
+        const std::filesystem::path femgeomPath = binDir / oz_dl::lib_file("FEMGeom");
+        if (!femgeom_loader::load(oz_dl::utf8(femgeomPath)))
         {
             MGlobal::displayError("[FEMSolver] Failed to load FEMGeom.dll");
             return MS::kFailure;
@@ -351,8 +370,8 @@ MStatus initializePlugin(MObject plugin)
 
     // 2. Charger SOFASolver.dll et initialiser SOFA
     {
-        std::filesystem::path sofaPath = binDir / L"SOFASolver.dll";
-        if (!sofasolver_loader::load(sofaPath.c_str()))
+        const std::filesystem::path sofaPath = binDir / oz_dl::lib_file("SOFASolver");
+        if (!sofasolver_loader::load(oz_dl::utf8(sofaPath)))
         {
             MGlobal::displayError("[FEMSolver] Failed to load SOFASolver.dll");
             femgeom_loader::unload();
@@ -374,11 +393,13 @@ MStatus initializePlugin(MObject plugin)
     // 3. OzSim.dll (simulation runtime above SOFASolver.dll, imports it: loaded after it). Without it the plugin loads but
     //    every solver shape outputs nothing (it builds its scene through OzSim)
     {
-        std::filesystem::path ozSimPath = binDir / L"OzSim.dll";
-        if (oz_sim_loader::load(ozSimPath.c_str()))
+        const std::filesystem::path ozSimPath = binDir / oz_dl::lib_file("OzSim");
+        if (oz_sim_loader::load(oz_dl::utf8(ozSimPath)))
         {
             oz_sim_loader::set_log_callback(&maya_oz_sim_log_callback, nullptr);
             FEM_LOG(std::string("OzSim.dll loaded - version=") + oz_sim_loader::version());
+            // licence of a client build: shown at load (an expired one is an error; OzSim then builds no scene)
+            oz_license_check::show_at_load();
         }
         else
             MGlobal::displayWarning("[FEMSolver] OzSim.dll not loaded: every solver is disabled");
@@ -386,9 +407,9 @@ MStatus initializePlugin(MObject plugin)
 
     // 4b. Load embedder.dll (barycentric embedding for tEmbedder - optional)
     {
-        std::filesystem::path embPath = binDir / L"embedder.dll";
+        const std::filesystem::path embPath = binDir / oz_dl::lib_file("embedder");
         FEM_LOG(std::string("embedder.dll path: ") + embPath.string());
-        if (!embedder_loader::load(embPath.c_str()))
+        if (!embedder_loader::load(oz_dl::utf8(embPath)))
             MGlobal::displayWarning("[FEMSolver] embedder.dll missing or older than oz_embed_* — tEmbedder will pass-through (tissue and cloth)");
         else
             FEM_LOG("embedder.dll loaded OK");

@@ -1,8 +1,8 @@
 #include "dll_loader/OzGeomLoader.h"
 #include "FEMLog.h"
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "OzDynLib.h"
+#include <string>
 
 #include <maya/MGlobal.h>
 
@@ -26,30 +26,30 @@ namespace oz_geom_loader
         template <class Api>
         struct Library
         {
-            const wchar_t* file = nullptr;
+            const char*    file = nullptr;   // base name: oz_dl::lib_file(file) is the library
             const char*    name = nullptr;
-            HMODULE        handle = nullptr;
+            oz_dl::Handle        handle = nullptr;
             bool           tried = false;   // GPU variant: load attempted
             bool           warned = false;  // GPU fallback warning given
             Api            api;
             bool           ok = false;
         };
 
-        Library<FatProjectApi> s_fatProject{L"OzFatProject.dll", "OzFatProject"};
-        Library<RetopoApi>     s_retopo{L"OzRetopo.dll", "OzRetopo"};
-        Library<FatToolsApi>   s_fatTools{L"OzFatTools.dll", "OzFatTools"};
-        Library<FatProjectApi> s_fatProjectGpu{L"OzFatProjectGPU.dll", "OzFatProjectGPU"};
-        Library<RetopoApi>     s_retopoGpu{L"OzRetopoGPU.dll", "OzRetopoGPU"};
-        Library<FatToolsApi>   s_fatToolsGpu{L"OzFatToolsGPU.dll", "OzFatToolsGPU"};
+        Library<FatProjectApi> s_fatProject{"OzFatProject", "OzFatProject"};
+        Library<RetopoApi>     s_retopo{"OzRetopo", "OzRetopo"};
+        Library<FatToolsApi>   s_fatTools{"OzFatTools", "OzFatTools"};
+        Library<FatProjectApi> s_fatProjectGpu{"OzFatProjectGPU", "OzFatProjectGPU"};
+        Library<RetopoApi>     s_retopoGpu{"OzRetopoGPU", "OzRetopoGPU"};
+        Library<FatToolsApi>   s_fatToolsGpu{"OzFatToolsGPU", "OzFatToolsGPU"};
 
         template <class F>
-        bool sym(HMODULE h, F& out, const char* name)
+        bool sym(oz_dl::Handle h, F& out, const char* name)
         {
-            out = reinterpret_cast<F>(GetProcAddress(h, name));
+            out = reinterpret_cast<F>(oz_dl::sym(h, name));
             return out != nullptr;
         }
 
-        bool resolve(HMODULE h, FatProjectApi& a)
+        bool resolve(oz_dl::Handle h, FatProjectApi& a)
         {
             bool ok = sym(h, a.default_params, "oz_fat_project_default_params");
             ok = sym(h, a.project, "oz_fat_project") && ok;
@@ -60,7 +60,7 @@ namespace oz_geom_loader
             return ok;
         }
 
-        bool resolve(HMODULE h, RetopoApi& a)
+        bool resolve(oz_dl::Handle h, RetopoApi& a)
         {
             bool ok = sym(h, a.default_params, "oz_remesh_default_params");
             ok = sym(h, a.remesh_fixed_border, "oz_remesh_fixed_border") && ok;
@@ -75,7 +75,7 @@ namespace oz_geom_loader
             return ok;
         }
 
-        bool resolve(HMODULE h, FatToolsApi& a)
+        bool resolve(oz_dl::Handle h, FatToolsApi& a)
         {
             bool ok = sym(h, a.closest_point_map, "oz_closest_point_map");
             ok = sym(h, a.point_map_apply, "oz_point_map_apply") && ok;
@@ -94,17 +94,17 @@ namespace oz_geom_loader
         bool open(Library<Api>& lib, bool gpu, std::string& why)
         {
             lib.tried = true;
-            const std::filesystem::path path = s_binDir / lib.file;
-            lib.handle = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+            const std::filesystem::path path = s_binDir / oz_dl::lib_file(lib.file);
+            lib.handle = oz_dl::open(oz_dl::utf8(path), oz_dl::Search::Default);
             if (!lib.handle)
             {
-                why = std::string(lib.name) + ".dll not found (error " + std::to_string((int)GetLastError()) + ")";
+                why = std::string(lib.name) + ".dll not found (" + oz_dl::last_error() + ")";
                 return false;
             }
             if (!resolve(lib.handle, lib.api))
             {
                 why = std::string(lib.name) + ".dll: missing symbols (too old)";
-                FreeLibrary(lib.handle);
+                oz_dl::close(lib.handle);
                 lib.handle = nullptr;
                 lib.api = Api();
                 return false;
@@ -115,7 +115,7 @@ namespace oz_geom_loader
             if (gpu && !info.available)
             {
                 why = std::string(lib.name) + ": no usable GPU device";
-                FreeLibrary(lib.handle);
+                oz_dl::close(lib.handle);
                 lib.handle = nullptr;
                 lib.api = Api();
                 return false;
@@ -130,7 +130,7 @@ namespace oz_geom_loader
         template <class Api>
         void close(Library<Api>& lib)
         {
-            if (lib.handle) FreeLibrary(lib.handle);
+            if (lib.handle) oz_dl::close(lib.handle);
             lib.handle = nullptr;
             lib.api = Api();
             lib.ok = false;

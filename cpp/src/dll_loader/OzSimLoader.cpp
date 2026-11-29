@@ -9,7 +9,7 @@
 
 namespace oz_sim_loader
 {
-    static HMODULE s_handle = nullptr;
+    static oz_dl::Handle s_handle = nullptr;
 
     // Oldest OzSim.dll this plug-in runs with: the version that added the last entry or struct field it uses (OzSim 0.43)
     static constexpr int kMinMajor = 0;
@@ -66,11 +66,12 @@ namespace oz_sim_loader
     decltype(&oz_anchor_point) anchor_point = nullptr;
     decltype(&oz_anchor_frame) anchor_frame = nullptr;
     decltype(&oz_anchor_frame_point) anchor_frame_point = nullptr;
+    decltype(&oz_license_info) license_info = nullptr;
 
     template <class F>
     static bool resolve(F& fn, const char* sym_name)
     {
-        fn = reinterpret_cast<F>(GetProcAddress(s_handle, sym_name));
+        fn = reinterpret_cast<F>(oz_dl::sym(s_handle, sym_name));
         if (!fn)
         {
             MGlobal::displayWarning(MString("[FEMSolver] OzSim: missing symbol: ") + sym_name);
@@ -79,12 +80,12 @@ namespace oz_sim_loader
         return true;
     }
 
-    bool load(const wchar_t* dll_path)
+    bool load(const std::string& dll_path)
     {
-        s_handle = LoadLibraryExW(dll_path, nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+        s_handle = oz_dl::open(dll_path, oz_dl::Search::Default);
         if (!s_handle)
         {
-            MGlobal::displayWarning(MString("[FEMSolver] OzSim.dll not loaded: error ") + (int)GetLastError());
+            MGlobal::displayWarning(MString("[FEMSolver] OzSim.dll not loaded: error ") + oz_dl::last_error().c_str());
             return false;
         }
 
@@ -140,6 +141,9 @@ namespace oz_sim_loader
             return false;
         }
 
+        // optional entry (licence of a client build): absent = internal build
+        license_info = reinterpret_cast<decltype(license_info)>(oz_dl::sym(s_handle, "oz_license_info"));
+
         // Not pinned (unlike SOFASolver.dll): OzSim.dll registers nothing in SOFA (no SOFA headers, only the C API of
         // SOFASolver.dll), so no foreign code keeps pointers into its image once the plugin is gone and unload() has
         // detached the log callback. It stays reloadable with the plugin (unloadPlugin / rebuild / loadPlugin). Rule for
@@ -152,7 +156,7 @@ namespace oz_sim_loader
     {
         if (!s_handle) return;
         if (set_log_callback) set_log_callback(nullptr, nullptr);
-        FreeLibrary(s_handle);
+        oz_dl::close(s_handle);
         s_handle = nullptr;
         version          = nullptr;
         set_log_callback = nullptr;
@@ -205,6 +209,7 @@ namespace oz_sim_loader
         anchor_point = nullptr;
         anchor_frame = nullptr;
         anchor_frame_point = nullptr;
+        license_info = nullptr;
     }
 
     bool is_loaded() { return s_handle != nullptr; }

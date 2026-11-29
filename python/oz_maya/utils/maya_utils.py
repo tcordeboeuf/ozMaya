@@ -2,8 +2,6 @@
 maya_utils.py - Generic Maya utilities for the FEM pipeline.
 """
 import os
-import sys
-import tempfile
 
 import maya.cmds as cmds
 import maya.mel as mel
@@ -11,11 +9,9 @@ import maya.mel as mel
 
 def fem_log_path():
     """Path of the FEM log written by the plug-in: OZ_LOG_FILE when set, else fem_solver_crash.log at the root of this package
-    (Windows), else in the temporary folder (the rule of FEMLog.cpp: only Windows finds the package of the loaded module)."""
+    (the rule of FEMLog.cpp, Windows and Linux)."""
     if os.environ.get("OZ_LOG_FILE"):
         return os.environ["OZ_LOG_FILE"]
-    if sys.platform != "win32":
-        return os.path.join(tempfile.gettempdir(), "fem_solver_crash.log")
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     return os.path.join(root, "fem_solver_crash.log")
 

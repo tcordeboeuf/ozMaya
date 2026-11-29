@@ -2,7 +2,7 @@
 
 namespace embedder_loader
 {
-    HMODULE s_hLib = nullptr;
+    oz_dl::Handle s_hLib = nullptr;
 
     decltype(&oz_embed_create)       create      = nullptr;
     decltype(&oz_embed_destroy)      destroy     = nullptr;

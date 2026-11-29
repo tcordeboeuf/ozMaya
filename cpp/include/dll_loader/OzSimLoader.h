@@ -4,14 +4,15 @@
 // Loaded after SOFASolver.dll: OzSim.dll imports it, the already loaded (pinned) module is reused.
 
 #include "IOzSim.h"
+#include "OzLicense.h"
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "OzDynLib.h"
+#include <string>
 
 namespace oz_sim_loader
 {
     // Resolves all symbols. Called once from initializePlugin, after SOFASolver.dll is loaded and initialised.
-    bool load(const wchar_t* dll_path);
+    bool load(const std::string& dll_path);
     // Detaches the log callback (it points into the .mll), frees the DLL and nulls every function pointer below
     void unload();
     bool is_loaded();
@@ -100,4 +101,7 @@ namespace oz_sim_loader
     extern decltype(&oz_anchor_point)           anchor_point;
     extern decltype(&oz_anchor_frame)           anchor_frame;
     extern decltype(&oz_anchor_frame_point)     anchor_frame_point;
+
+    // Optional: licence of a client build (OzLicense.h), null with an OzSim that has no licence entry (an internal build)
+    extern decltype(&oz_license_info)           license_info;
 }

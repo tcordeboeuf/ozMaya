@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 cpp/build/
 *.mll
+*.so
 *.pdb
 *.ilk
 *.exp

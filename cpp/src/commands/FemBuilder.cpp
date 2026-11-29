@@ -5354,7 +5354,7 @@ static void refreshEmbedderTissueIndices(const MString& solverShape)
 // tissueOzId is not connected yet (new slot, scene saved before the ids). A connected slot is left as it is (made by this pass,
 // broken with its slot). A referenced embedder is skipped (the connection would be a reference edit): it keeps tissueIndex until
 // its asset is repaired in its own file.
-std::vector<std::pair<MPlug, MPlug>> fem_builder::embedderIdLinksToMake()
+std::vector<std::pair<MPlug, MPlug>> embedderIdLinksToMake()
 {
     std::vector<std::pair<MPlug, MPlug>> links;
     for (MItDependencyNodes it(MFn::kPluginDeformerNode); !it.isDone(); it.next())
