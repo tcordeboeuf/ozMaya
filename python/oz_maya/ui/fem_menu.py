@@ -113,6 +113,9 @@ def create_menu():
     transfer = cmds.menu(TRANSFER_MENU_NAME, label=TRANSFER_MENU_LABEL, parent=main_window, tearOff=True)
     _build_transfer_menu(transfer)
     fem_hud.install()
+    # sections of the other Oz packages (OZ_MAYA_EXTENSIONS): they call add_transfer_section, which rebuilds the menu
+    from .. import extensions
+    extensions.load()
     return menu
 
 

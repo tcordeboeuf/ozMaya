@@ -61,7 +61,8 @@ def _builder(source, report):
     return builder
 
 
-# Readers of the rigs of another solver, registered by their transfer package when it loads: {name: (label, detect, retrieve)}.
+# Readers of the rigs of another solver, registered by the install() of their transfer package (oz_maya.extensions):
+# {name: (label, detect, retrieve)}.
 # detect() tells whether the open scene holds such a rig; retrieve(builder, source_file=None, meshes=, categories=, invert=,
 # store_points=, report=) reads it (source_file: a file of that solver read instead of the scene).
 _SOURCES = {}
@@ -73,6 +74,9 @@ def register_source(name, label, detect, retrieve):
 
 
 def _source_kind(source):
+    # the rig sources are registered by the extensions (OZ_MAYA_EXTENSIONS), also in a batch Maya that builds no menu
+    from .. import extensions
+    extensions.load()
     if source != "auto":
         if source != "fem" and source not in _SOURCES:
             raise RuntimeError("No reader of the {!r} rigs: its transfer package is not loaded".format(source))

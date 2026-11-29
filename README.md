@@ -33,6 +33,11 @@ version is checked (minimum `OzSim 0.43`, same major). Nothing of the solver sou
 **Rez package:** `requires = ["ozSolver-dev"]` (a release requires `ozSolver-<min>+<max>`, never dev). It adds `MAYA_MODULE_PATH`,
 `MAYA_SHELF_PATH`, `XBMLANGPATH` (its icons, then `$OZ_SOLVER_ROOT/icons`) and `PYTHONPATH` (`python`, `scripts`).
 
+**Extensions:** another package extends the Maya side (a section of the FEM Transfer menu, a rig source) by appending one of its
+modules to the shared list `OZ_MAYA_EXTENSIONS` in its `package.py`; `oz_maya.extensions.load()` imports each one and calls its
+`install()` when the plug-in builds its menus and before a rig save picks its source. Never a `userSetup.py`: Maya runs only the
+first one of `sys.path`.
+
 ## Build and test
 
 ```bash
