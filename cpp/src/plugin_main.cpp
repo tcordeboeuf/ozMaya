@@ -19,6 +19,7 @@
 #include "TFiberNode.h"
 #include "TFatProjectNode.h"
 #include "TRestShapeNode.h"
+#include "TRetopoNode.h"
 #include "TCollisionMapNode.h"
 #include "TPartNode.h"
 #include "TSplitNode.h"
@@ -643,6 +644,7 @@ MStatus initializePlugin(MObject plugin)
         { FemGlobalsNode::typeId,     FemGlobalsNode::typeName,     FemGlobalsNode::creator,     FemGlobalsNode::initialize },
         { TAttributeOverrideNode::typeId, TAttributeOverrideNode::typeName, TAttributeOverrideNode::creator, TAttributeOverrideNode::initialize },
         { TSolverLinkNode::typeId,    TSolverLinkNode::typeName,    TSolverLinkNode::creator,    TSolverLinkNode::initialize },
+        { TRetopoNode::typeId,        TRetopoNode::typeName,        TRetopoNode::creator,        TRetopoNode::initialize },
     };
     for (const auto& n : kNodes)
     {
@@ -985,6 +987,7 @@ MStatus uninitializePlugin(MObject plugin)
     fnPlugin.deregisterNode(TIsoMeshNode::typeId);
     fnPlugin.deregisterNode(TPolyCombineNode::typeId);
     fnPlugin.deregisterNode(TRestShapeNode::typeId);
+    fnPlugin.deregisterNode(TRetopoNode::typeId);
     fnPlugin.deregisterNode(TMaterialNode::typeId);
     fnPlugin.deregisterNode(TTetsNode::typeId);
     MHWRender::MDrawRegistry::deregisterDrawOverrideCreator(

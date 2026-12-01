@@ -72,13 +72,42 @@
 
 // Trim whitespace + newlines from an MString
 static MString trimResult(MString s);
+static MStringArray melStrArr(const MString& cmd);
+
+// tRetopo downstream of a tFatProject (oProjected -> inMesh), "" when the inner keeps the topology of the projection
+static MString retopoOfFatProject(const MString& fp)
+{
+    MStringArray r = melStrArr(MString("listConnections -source false -destination true -type tRetopo \"") + fp + ".oProjected\"");
+    return r.length() > 0 ? trimResult(r[0]) : MString();
+}
+
+// tFatProject feeding a tRetopo (inMesh <- oProjected), "" when none
+static MString fatProjectOfRetopo(const MString& retopo)
+{
+    MStringArray r = melStrArr(MString("listConnections -source true -destination false -type tFatProject \"") + retopo + ".inMesh\"");
+    return r.length() > 0 ? trimResult(r[0]) : MString();
+}
+
+// Plug whose consumers are the inner of a projected fat (the rest geometry): the light mesh of its tRetopo, else oMesh
+static MString fatInnerPlug(const MString& fp)
+{
+    const MString rt = retopoOfFatProject(fp);
+    return rt.length() > 0 ? rt + ".outMesh" : fp + ".oMesh";
+}
+
+// Plug at the head of the inner stack (the first deformer of the inner reads it): the light mesh of its tRetopo, else outputGeometry[0]
+static MString fatStackPlug(const MString& fp)
+{
+    const MString rt = retopoOfFatProject(fp);
+    return rt.length() > 0 ? rt + ".outMesh" : fp + ".outputGeometry[0]";
+}
 
 // Undo command deleting a node only when it still exists (it may have gone with another one). A locked node (the
 // tFatProject of a projected fat, see lockFatProject) is unlocked first.
 static MString deleteIfExists(const MString& node)
 {
-    return MString("if (`objExists \"") + node + "\"`) { if (`nodeType \"" + node + "\"` == \"tFatProject\") fem -fatUnlock \""
-           + node + "\"; delete \"" + node + "\"; }";
+    return MString("if (`objExists \"") + node + "\"`) { if (`nodeType \"" + node + "\"` == \"tFatProject\" || `nodeType \"" + node
+           + "\"` == \"tRetopo\") fem -fatUnlock \"" + node + "\"; delete \"" + node + "\"; }";
 }
 
 // One MEL string deleting each node that still exists when it runs, one at a time. Inside an MDGModifier a failed command
@@ -101,7 +130,19 @@ static void lockFatProject(const MString& fatProject, bool lock)
     MSelectionList sel;
     MObject node;
     if (sel.add(fatProject) == MS::kSuccess && sel.getDependNode(0, node) == MS::kSuccess)
-        MFnDependencyNode(node).setLocked(lock);
+    {
+        MFnDependencyNode fn(node);
+        fn.setLocked(lock);
+        // its tRetopo (the light inner, its stored topology) goes with the same rule
+        if (fn.typeName() == "tFatProject")
+        {
+            const MString rt = retopoOfFatProject(fatProject);
+            MSelectionList rs;
+            MObject ro;
+            if (rt.length() > 0 && rs.add(rt) == MS::kSuccess && rs.getDependNode(0, ro) == MS::kSuccess)
+                MFnDependencyNode(ro).setLocked(lock);
+        }
+    }
 }
 
 static MString trimResult(MString s)
@@ -1221,6 +1262,7 @@ MString findFatProject(const MString& name)
 {
     const MString type = nodeTypeOf(name);
     if (type == "tFatProject") return name;
+    if (type == "tRetopo") return fatProjectOfRetopo(name);
     if (type == "tFat")
     {
         // through its inner rest mesh
@@ -1240,6 +1282,9 @@ MString findFatProject(const MString& name)
         MStringArray src = melStrArr(MString("listConnections -type tFatProject -source true -destination false \"")
                                      + orig + ".inMesh\"");
         if (src.length() > 0) return trimResult(src[0]);
+        // the inner of a fat with a tRetopo: the light mesh feeds the Orig
+        src = melStrArr(MString("listConnections -type tRetopo -source true -destination false \"") + orig + ".inMesh\"");
+        if (src.length() > 0) return fatProjectOfRetopo(trimResult(src[0]));
         // The outer: its Orig feeds tFatProject.input[0] (a target Orig feeds iTarget, not input)
         MStringArray dsts = melStrArr(MString("listConnections -plugs true -type tFatProject -source false -destination true \"")
                                       + orig + "\"");
@@ -1251,14 +1296,14 @@ MString findFatProject(const MString& name)
     }
     MStringArray vis = melStrArr(MString("listRelatives -shapes -noIntermediate -fullPath \"") + xform + "\"");
     if (vis.length() == 0) return MString();
-    // A sculpt mesh: its shape feeds tFatProject.iSculpt
-    MStringArray dsts = melStrArr(MString("listConnections -plugs true -type tFatProject -source false -destination true \"")
+    // A sculpt mesh: its shape feeds tRetopo.iSculpt
+    MStringArray dsts = melStrArr(MString("listConnections -plugs true -type tRetopo -source false -destination true \"")
                                   + trimResult(vis[0]) + ".outMesh\"");
     for (unsigned int i = 0; i < dsts.length(); ++i)
     {
         const MString d = trimResult(dsts[i]);
         const std::string ds = d.asChar();
-        if (ds.size() > 8 && ds.compare(ds.size() - 8, 8, ".iSculpt") == 0) return nodeOfPlug(d);
+        if (ds.size() > 8 && ds.compare(ds.size() - 8, 8, ".iSculpt") == 0) return fatProjectOfRetopo(nodeOfPlug(d));
     }
     return MString();
 }
@@ -1290,7 +1335,7 @@ static MString fatProjectInputSource(const MString& plug)
 static bool fatProjectFeedsModel(const MString& fatProject)
 {
     MStringArray dsts = melStrArr(MString("listConnections -shapes true -source false -destination true -type mesh \"")
-                                  + fatProject + ".oMesh\"");
+                                  + fatInnerPlug(fatProject) + "\"");
     for (unsigned int i = 0; i < dsts.length(); ++i)
     {
         int intermediate = 0;
@@ -1341,6 +1386,18 @@ static void protectFatProjectInputs(MStringArray* undoCmds, const MString& fatPr
             undoCmds->append(MString("connectAttr -f \"") + src + "\" \"" + plugs[i] + "\";");
         }
     }
+    // the rest shape of its tRetopo is the one of input[0] (through the same proxy)
+    const MString rt = retopoOfFatProject(fatProject);
+    if (rt.length() > 0)
+    {
+        const MString outer = upstreamPlugOf(fatProject + ".input[0].inputGeometry");
+        const MString cur = upstreamPlugOf(rt + ".inRest");
+        if (outer.length() > 0 && outer != cur)
+        {
+            melExec(MString("connectAttr -f \"") + outer + "\" \"" + rt + ".inRest\";");
+            if (undoCmds && cur.length() > 0) undoCmds->append(MString("connectAttr -f \"") + cur + "\" \"" + rt + ".inRest\";");
+        }
+    }
 }
 
 // Outer and inner transforms of a tFatProject ("" when not wired)
@@ -1348,7 +1405,7 @@ static void fatProjectMeshes(const MString& fatProject, MString& outerXform, MSt
 {
     outerXform = innerXform = MString();
     MStringArray dst = melStrArr(MString("listConnections -plugs true -source false -destination true \"")
-                                 + fatProject + ".oMesh\"");
+                                 + fatInnerPlug(fatProject) + "\"");
     for (unsigned int i = 0; i < dst.length() && innerXform.length() == 0; ++i)
         if (nodeTypeOf(nodeOfPlug(trimResult(dst[i]))) == "mesh") innerXform = transformOfPlug(trimResult(dst[i]));
     // The outer: its rest (Orig) feeds input[0]
@@ -1359,6 +1416,171 @@ static void fatProjectMeshes(const MString& fatProject, MString& outerXform, MSt
 void fatProjectMeshesPublic(const MString& fatProject, MString& outerXform, MString& innerXform)
 {
     fatProjectMeshes(fatProject, outerXform, innerXform);
+}
+
+// -----------------------------------------------------------------------
+// tRetopo (docs/theory/fat.rst "Retopo"): the light mesh of a projected fat inner, or of any mesh
+// -----------------------------------------------------------------------
+
+// A matrix as the values of setAttr -type "matrix"
+static MString matrixValues(const MMatrix& m)
+{
+    std::ostringstream os;
+    os << std::setprecision(17);
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) os << " " << m(r, c);
+    return MString(os.str().c_str());
+}
+
+MString findRetopo(const MString& name)
+{
+    const MString type = nodeTypeOf(name);
+    if (type == "tRetopo") return name;
+    if (type == "tFatProject") return retopoOfFatProject(name);
+    if (type == "tFat" || type == "tFatProject") return retopoOfFatProject(findFatProject(name));
+    // a mesh: the tRetopo it feeds (live input), the one that feeds it (its light mesh), else its fat's
+    MSelectionList sel;
+    MDagPath path;
+    if (sel.add(name) != MS::kSuccess || sel.getDagPath(0, path) != MS::kSuccess) return MString();
+    if (path.node().hasFn(MFn::kMesh)) path.pop();
+    const MString xform = path.fullPathName();
+    MStringArray vis = melStrArr(MString("listRelatives -shapes -noIntermediate -fullPath \"") + xform + "\"");
+    if (vis.length() > 0)
+    {
+        const MString shape = trimResult(vis[0]);
+        MStringArray rt = melStrArr(MString("listConnections -type tRetopo -source true -destination false \"") + shape + ".inMesh\"");
+        if (rt.length() > 0) return trimResult(rt[0]);
+        rt = melStrArr(MString("listConnections -type tRetopo -source false -destination true \"") + shape + ".outMesh\"");
+        if (rt.length() > 0) return trimResult(rt[0]);
+    }
+    const MString fp = findFatProject(name);
+    return fp.length() > 0 ? retopoOfFatProject(fp) : MString();
+}
+
+MString retopoFatProject(const MString& retopo)
+{
+    return fatProjectOfRetopo(retopo);
+}
+
+MStatus insertFatRetopo(MDGModifier& mod, const MString& fatProject, MString& retopoOut)
+{
+    const MString existing = retopoOfFatProject(fatProject);
+    if (existing.length() > 0)
+    {
+        retopoOut = existing;
+        return MS::kSuccess;
+    }
+    MSelectionList sel;
+    MObject fpObj;
+    if (sel.add(fatProject) != MS::kSuccess || sel.getDependNode(0, fpObj) != MS::kSuccess) return MS::kFailure;
+    MFnDependencyNode fnFp(fpObj);
+    if (fnFp.findPlug("iSource", false).isConnected())
+    {
+        MGlobal::displayError(MString("[fem] -retopo: ") + fatProject + " is projected from a modelled inner (source mode): retopo "
+                              "the model before it is projected");
+        return MS::kInvalidParameter;
+    }
+    MString outerXform, innerXform;
+    fatProjectMeshes(fatProject, outerXform, innerXform);
+    const MString base = safeName(innerXform.length() > 0 ? innerXform : outerXform.length() > 0 ? outerXform : fatProject);
+    // the node and its wiring in one modifier: one undo takes everything back
+    MStatus status;
+    MObject rtObj = mod.createNode(MTypeId(0x00127751), &status);
+    if (!status || rtObj.isNull())
+    {
+        MGlobal::displayError("[fem] Failed to create tRetopo");
+        return MS::kFailure;
+    }
+    status = mod.doIt();
+    if (!status) return status;
+    MFnDependencyNode fnRt(rtObj);
+    fnRt.setName(base + "_tRetopo");
+    auto plug = [&](const MFnDependencyNode& fn, const char* name) { return fn.findPlug(name, false); };
+    mod.newPlugValueBool(plug(fnRt, "reverseNormals"), fnFp.findPlug("reverseNormals", false).asBool());
+    mod.newPlugValueShort(plug(fnRt, "computeBackend"), fnFp.findPlug("computeBackend", false).asShort());
+    mod.connect(plug(fnFp, "oProjected"), plug(fnRt, "inMesh"));
+    mod.connect(plug(fnFp, "oLiftLimit"), plug(fnRt, "inLiftLimit"));
+    mod.connect(plug(fnFp, "oHitKind"), plug(fnRt, "inHitKind"));
+    // the outer at rest: the same source as the projection (through its rest proxy when it has one)
+    {
+        MObject inGeoAttr = fnFp.attribute(MString("inputGeometry"));
+        MPlug geom = fnFp.findPlug("input", false).elementByLogicalIndex(0).child(inGeoAttr);
+        MPlugArray src;
+        geom.connectedTo(src, true, false);
+        if (src.length() > 0) mod.connect(src[0], plug(fnRt, "inRest"));
+        MObject mo = fnFp.findPlug("outerRestMatrix", false).asMObject();
+        if (!mo.isNull()) mod.newPlugValue(plug(fnRt, "restMatrix"), mo);
+    }
+    // the maps painted on the light inner come back to the projection through the closest point map of the tRetopo
+    mod.connect(plug(fnRt, "oMapIdx"), plug(fnFp, "iMapIdx"));
+    mod.connect(plug(fnRt, "oMapWeights"), plug(fnFp, "iMapWeights"));
+    mod.connect(plug(fnRt, "oMapCount"), plug(fnFp, "iMapCount"));
+    // the consumers of the inner (rest geometry: inner Orig, tPart, model) and the head of the inner stack move to the light mesh
+    const MPlug srcs[2] = {fnFp.findPlug("oMesh", false), fnFp.findPlug("outputGeometry", false).elementByLogicalIndex(0)};
+    for (const MPlug& src : srcs)
+    {
+        MPlugArray dsts;
+        src.connectedTo(dsts, false, true);
+        for (unsigned int i = 0; i < dsts.length(); ++i)
+        {
+            mod.disconnect(src, dsts[i]);
+            mod.connect(plug(fnRt, "outMesh"), dsts[i]);
+        }
+    }
+    status = mod.doIt();
+    if (!status)
+    {
+        MGlobal::displayError(MString("[fem] -retopo: the wiring of the tRetopo of ") + fatProject + " failed");
+        return status;
+    }
+    if (fnFp.isLocked()) fnRt.setLocked(true);
+    retopoOut = fnRt.name();
+    return MS::kSuccess;
+}
+
+MStatus createMeshRetopo(MStringArray& undoCmds, const MString& meshName, MString& retopoOut, MString& outXformOut)
+{
+    MSelectionList sel;
+    MDagPath path;
+    if (sel.add(meshName) != MS::kSuccess || sel.getDagPath(0, path) != MS::kSuccess) return MS::kInvalidParameter;
+    if (path.node().hasFn(MFn::kMesh)) path.pop();
+    const MString xform = path.fullPathName();
+    MStringArray vis = melStrArr(MString("listRelatives -shapes -noIntermediate -fullPath -type mesh \"") + xform + "\"");
+    if (vis.length() == 0)
+    {
+        MGlobal::displayError(MString("[fem] -retopo: ") + meshName + " is not a mesh");
+        return MS::kInvalidParameter;
+    }
+    const MString shape = trimResult(vis[0]);
+    const MString orig = chainOriginShape(xform);
+    const MString base = safeName(xform);
+    const MString rt = trimResult(melStr(MString("createNode -skipSelect tRetopo -name \"") + base + "_tRetopo\";"));
+    if (rt.length() == 0) return MS::kFailure;
+    undoCmds.append(deleteIfExists(rt));
+    // the live mesh (world cm) and its rest shape (the Orig of its history, captured at its world matrix)
+    melExec(MString("connectAttr -f \"") + shape + ".outMesh\" \"" + rt + ".inMesh\";");
+    melExec(MString("connectAttr -f \"") + xform + ".worldMatrix[0]\" \"" + rt + ".inMatrix\";");
+    if (orig.length() > 0 && !sameDagNode(orig, shape))
+    {
+        melExec(MString("connectAttr -f \"") + orig + ".outMesh\" \"" + rt + ".inRest\";");
+        melExec(MString("setAttr \"") + rt + ".restMatrix\" -type \"matrix\"" + worldMatrixValues(xform) + ";");
+    }
+    // the light mesh: a new mesh at the root, world cm, fed live
+    const MString xName = trimResult(melStr(MString("createNode -skipSelect transform -name \"") + base + "_retopo\";"));
+    const MString shapeName = xName.length() > 0
+        ? trimResult(melStr(MString("createNode -skipSelect mesh -parent \"") + xName + "\" -name \"" + safeName(xName) + "Shape\";"))
+        : MString();
+    if (shapeName.length() == 0)
+    {
+        melExec(MString("delete \"") + rt + "\";");
+        return MS::kFailure;
+    }
+    undoCmds.append(deleteIfExists(xName));
+    melExec(MString("sets -edit -forceElement initialShadingGroup \"") + xName + "|" + shapeName + "\";");
+    melExec(MString("connectAttr -f \"") + rt + ".outMesh\" \"" + xName + "|" + shapeName + ".inMesh\";");
+    retopoOut = rt;
+    outXformOut = xName;
+    return MS::kSuccess;
 }
 
 // The FEM inner a model mesh feeds (fem -fatInnerModel / fem -fat model outer), "" when none
@@ -1499,12 +1721,28 @@ MStatus removeFatTargets(MStringArray& undoCmds, const MString& fatProject, cons
     return MS::kSuccess;
 }
 
-// The current inner of a tFatProject (oMesh, sculpt included), null when it does not evaluate
+// The light mesh of the tRetopo of a projected fat (outMesh: the sculpt acts on it, included while one is connected), null when the
+// fat has no tRetopo or it does not evaluate
+static MObject fatLightData(const MString& fatProject)
+{
+    const MString rt = retopoOfFatProject(fatProject);
+    MSelectionList sel;
+    MObject node;
+    if (rt.length() == 0 || sel.add(rt) != MS::kSuccess || sel.getDependNode(0, node) != MS::kSuccess) return MObject();
+    return MFnDependencyNode(node).findPlug("outMesh", false).asMObject();
+}
+
+// The current inner of a tFatProject (the light mesh of its tRetopo, sculpt included, else oMesh), null when it does not evaluate
 static MObject fatProjectInnerData(const MString& fatProject)
 {
     MSelectionList sel;
     MObject node;
     if (sel.add(fatProject) != MS::kSuccess || sel.getDependNode(0, node) != MS::kSuccess) return MObject();
+    // the light mesh of its tRetopo when it has one
+    const MString rt = retopoOfFatProject(fatProject);
+    MObject rtNode;
+    if (rt.length() > 0 && sel.add(rt) == MS::kSuccess && sel.getDependNode(1, rtNode) == MS::kSuccess)
+        return MFnDependencyNode(rtNode).findPlug("outMesh", false).asMObject();
     return MFnDependencyNode(node).findPlug("oMesh", false).asMObject();
 }
 
@@ -1604,16 +1842,24 @@ MStatus autoAttachFat(MStringArray& undoCmds, const MString& fatProject, const M
     std::vector<double> depth = toVector(doubleArrayOf(fnFp, "depthMap"));
     for (double& d : depth) d = 1.0 - d;
     std::vector<double> offsetMap = toVector(doubleArrayOf(fnFp, "offsetMap"));
-    // Retopo (fem -fatRetopo): the per outer vertex projection outputs and maps go to the light inner through the
+    // Retopo (tRetopo): the per outer vertex projection outputs and maps go to the light inner through the
     // anchors (heaviest anchor for the hit, interpolated maps)
     std::vector<int> anchors;
     std::vector<double> anchorW;
     if (nv != nOuter)
     {
-        const MIntArray a = intArrayOf(fnFp, "retopoAnchors");
+        MSelectionList rsel;
+        MObject rtObj;
+        const MString rtName = retopoOfFatProject(fatProject);
+        MIntArray a;
+        if (rtName.length() > 0 && rsel.add(rtName) == MS::kSuccess && rsel.getDependNode(0, rtObj) == MS::kSuccess)
+        {
+            MFnDependencyNode fnRt(rtObj);
+            a = intArrayOf(fnRt, "retopoAnchors");
+            anchorW = toVector(doubleArrayOf(fnRt, "retopoWeights"));
+        }
         anchors.assign(a.length(), 0);
         for (unsigned int i = 0; i < a.length(); ++i) anchors[i] = a[i];
-        anchorW = toVector(doubleArrayOf(fnFp, "retopoWeights"));
         bool valid = anchors.size() == 3 * (size_t)nv && anchorW.size() == 3 * (size_t)nv;
         for (size_t i = 0; valid && i < anchors.size(); ++i) valid = anchors[i] >= 0 && anchors[i] < (int)nOuter;
         if (!valid || !rt)
@@ -1817,10 +2063,10 @@ MStatus autoAttachFat(MStringArray& undoCmds, const MString& fatProject, const M
 
 MStatus extractFatSculpt(MStringArray& undoCmds, const MString& fatProject, MString& meshOut)
 {
-    MObject data = fatProjectInnerData(fatProject);
+    MObject data = fatLightData(fatProject);
     if (data.isNull() || MFnMesh(data).numVertices() == 0)
     {
-        MGlobal::displayError(MString("[fem] -fatExtract: ") + fatProject + " has no inner to extract");
+        MGlobal::displayError(MString("[fem] -fatExtract: ") + fatProject + " has no light mesh to extract (no tRetopo, or it does not evaluate)");
         return MS::kFailure;
     }
     MString outerXform, innerXform;
@@ -1853,17 +2099,17 @@ MStatus extractFatSculpt(MStringArray& undoCmds, const MString& fatProject, MStr
     shapePath.pop();
     meshOut = shapePath.partialPathName();
     undoCmds.append(deleteIfExists(shapePath.fullPathName()));
-    MGlobal::displayInfo(MString("[fem] ") + fatProject + ": inner extracted to " + meshOut
+    MGlobal::displayInfo(MString("[fem] ") + fatProject + ": light mesh extracted to " + meshOut
                          + " (sculpt it, then fem -fatSculpt " + fatProject + " " + meshOut + ")");
     return MS::kSuccess;
 }
 
 // Source of iSculptMatrix with its element index (listConnections gives "shape.worldMatrix" for worldMatrix[0])
-static MString sculptMatrixSource(const MString& fatProject)
+static MString sculptMatrixSource(const MString& retopo)
 {
     MSelectionList sel;
     MObject node;
-    if (sel.add(fatProject) != MS::kSuccess || sel.getDependNode(0, node) != MS::kSuccess) return MString();
+    if (sel.add(retopo) != MS::kSuccess || sel.getDependNode(0, node) != MS::kSuccess) return MString();
     MPlugArray src;
     MFnDependencyNode(node).findPlug("iSculptMatrix", false).connectedTo(src, true, false);
     return src.length() > 0 ? src[0].partialName(true, false, false, false, true, true) : MString();
@@ -1907,21 +2153,28 @@ MStatus connectFatSculpt(MStringArray& undoCmds, const MString& fatProject, cons
         return MS::kInvalidParameter;
     }
 
+    // the sculpt acts on the light mesh of the tRetopo of the fat
+    const MString rt = retopoOfFatProject(fatProject);
+    if (rt.length() == 0)
+    {
+        MGlobal::displayError(MString("[fem] -fatSculpt: ") + fatProject + " has no tRetopo (the sculpt acts on its light mesh)");
+        return MS::kInvalidParameter;
+    }
     MSelectionList sel;
     MObject fpObj;
-    sel.add(fatProject);
+    sel.add(rt);
     sel.getDependNode(0, fpObj);
     MFnDependencyNode fnFp(fpObj);
 
-    // 1. The previous sculpt is disconnected, so oMesh is the projection alone: captured for the offset mode
-    const MString prevMesh = upstreamPlugOf(fatProject + ".iSculpt");
-    const MString prevMatrix = sculptMatrixSource(fatProject);
+    // 1. The previous sculpt is disconnected, so outMesh is the light mesh alone: captured for the offset mode
+    const MString prevMesh = upstreamPlugOf(rt + ".iSculpt");
+    const MString prevMatrix = sculptMatrixSource(rt);
     if (prevMesh.length() > 0)
-        melExec(MString("disconnectAttr \"") + prevMesh + "\" \"" + fatProject + ".iSculpt\";");
+        melExec(MString("disconnectAttr \"") + prevMesh + "\" \"" + rt + ".iSculpt\";");
     if (prevMatrix.length() > 0)
-        melExec(MString("disconnectAttr \"") + prevMatrix + "\" \"" + fatProject + ".iSculptMatrix\";");
+        melExec(MString("disconnectAttr \"") + prevMatrix + "\" \"" + rt + ".iSculptMatrix\";");
 
-    MObject data = fatProjectInnerData(fatProject);
+    MObject data = fatLightData(fatProject);
     const int nInner = data.isNull() ? 0 : MFnMesh(data).numVertices();
     MSelectionList ss;
     MDagPath sculptPath;
@@ -1930,10 +2183,10 @@ MStatus connectFatSculpt(MStringArray& undoCmds, const MString& fatProject, cons
     const int nSculpt = MFnMesh(sculptPath).numVertices();
     if (nInner == 0 || nSculpt != nInner)
     {
-        if (prevMesh.length() > 0) melExec(MString("connectAttr -f \"") + prevMesh + "\" \"" + fatProject + ".iSculpt\";");
-        if (prevMatrix.length() > 0) melExec(MString("connectAttr -f \"") + prevMatrix + "\" \"" + fatProject + ".iSculptMatrix\";");
-        MGlobal::displayError(MString("[fem] -fatSculpt: ") + mesh + " has " + nSculpt + " vertices, the inner of "
-                              + fatProject + " has " + nInner + ": not connected");
+        if (prevMesh.length() > 0) melExec(MString("connectAttr -f \"") + prevMesh + "\" \"" + rt + ".iSculpt\";");
+        if (prevMatrix.length() > 0) melExec(MString("connectAttr -f \"") + prevMatrix + "\" \"" + rt + ".iSculptMatrix\";");
+        MGlobal::displayError(MString("[fem] -fatSculpt: ") + mesh + " has " + nSculpt + " vertices, the light mesh of "
+                              + rt + " has " + nInner + ": not connected");
         return MS::kInvalidParameter;
     }
 
@@ -1945,40 +2198,46 @@ MStatus connectFatSculpt(MStringArray& undoCmds, const MString& fatProject, cons
     capPlug.setMObject(fnCap.create(capture));
 
     // 2. Live connection
-    melExec(MString("connectAttr -f \"") + shape + ".outMesh\" \"" + fatProject + ".iSculpt\";");
-    melExec(MString("connectAttr -f \"") + shape + ".worldMatrix[0]\" \"" + fatProject + ".iSculptMatrix\";");
+    melExec(MString("connectAttr -f \"") + shape + ".outMesh\" \"" + rt + ".iSculpt\";");
+    melExec(MString("connectAttr -f \"") + shape + ".worldMatrix[0]\" \"" + rt + ".iSculptMatrix\";");
 
     // undo (replayed in reverse): disconnect, then the previous capture and connections
     if (prevMatrix.length() > 0)
-        undoCmds.append(MString("connectAttr -f \"") + prevMatrix + "\" \"" + fatProject + ".iSculptMatrix\";");
+        undoCmds.append(MString("connectAttr -f \"") + prevMatrix + "\" \"" + rt + ".iSculptMatrix\";");
     if (prevMesh.length() > 0)
-        undoCmds.append(MString("connectAttr -f \"") + prevMesh + "\" \"" + fatProject + ".iSculpt\";");
-    undoCmds.append(MString("setAttr \"") + fatProject + ".sculptCapture\" -type \"pointArray\"" + prevCapture + ";");
-    undoCmds.append(MString("disconnectAttr \"") + shape + ".worldMatrix[0]\" \"" + fatProject + ".iSculptMatrix\";");
-    undoCmds.append(MString("disconnectAttr \"") + shape + ".outMesh\" \"" + fatProject + ".iSculpt\";");
+        undoCmds.append(MString("connectAttr -f \"") + prevMesh + "\" \"" + rt + ".iSculpt\";");
+    undoCmds.append(MString("setAttr \"") + rt + ".sculptCapture\" -type \"pointArray\"" + prevCapture + ";");
+    undoCmds.append(MString("disconnectAttr \"") + shape + ".worldMatrix[0]\" \"" + rt + ".iSculptMatrix\";");
+    undoCmds.append(MString("disconnectAttr \"") + shape + ".outMesh\" \"" + rt + ".iSculpt\";");
 
     if (fnFp.findPlug("sculptMode", false).asShort() == 0)
-        MGlobal::displayWarning(MString("[fem] ") + fatProject + ".sculptMode is off: the sculpt is connected but not applied");
-    MGlobal::displayInfo(MString("[fem] ") + fatProject + ": sculpt " + mesh + " connected");
+        MGlobal::displayWarning(MString("[fem] ") + rt + ".sculptMode is off: the sculpt is connected but not applied");
+    MGlobal::displayInfo(MString("[fem] ") + rt + ": sculpt " + mesh + " connected");
     return MS::kSuccess;
 }
 
 MStatus removeFatSculpt(MStringArray& undoCmds, const MString& fatProject)
 {
-    const MString srcs[2] = {upstreamPlugOf(fatProject + ".iSculpt"), sculptMatrixSource(fatProject)};
+    const MString rt = retopoOfFatProject(fatProject);
+    if (rt.length() == 0)
+    {
+        MGlobal::displayWarning(MString("[fem] -fatSculptRemove: ") + fatProject + " has no tRetopo, so no sculpt");
+        return MS::kSuccess;
+    }
+    const MString srcs[2] = {upstreamPlugOf(rt + ".iSculpt"), sculptMatrixSource(rt)};
     const char* dsts[2] = {".iSculpt", ".iSculptMatrix"};
     int removed = 0;
     for (int k = 0; k < 2; ++k)
     {
         if (srcs[k].length() == 0) continue;
-        melExec(MString("disconnectAttr \"") + srcs[k] + "\" \"" + fatProject + dsts[k] + "\";");
-        undoCmds.append(MString("connectAttr -f \"") + srcs[k] + "\" \"" + fatProject + dsts[k] + "\";");
+        melExec(MString("disconnectAttr \"") + srcs[k] + "\" \"" + rt + dsts[k] + "\";");
+        undoCmds.append(MString("connectAttr -f \"") + srcs[k] + "\" \"" + rt + dsts[k] + "\";");
         ++removed;
     }
     if (removed == 0)
-        MGlobal::displayWarning(MString("[fem] -fatSculptRemove: ") + fatProject + " has no sculpt connected");
+        MGlobal::displayWarning(MString("[fem] -fatSculptRemove: ") + rt + " has no sculpt connected");
     else
-        MGlobal::displayInfo(MString("[fem] ") + fatProject + ": sculpt disconnected");
+        MGlobal::displayInfo(MString("[fem] ") + rt + ": sculpt disconnected");
     return MS::kSuccess;
 }
 
@@ -1999,9 +2258,25 @@ MStatus bakeFatProject(MDGModifier& wireMod, MDGModifier& deleteMod, const MStri
 
     // 1. The current inner (sculpt included) and the inner Orig it feeds
     MObject data = fatProjectInnerData(fatProject);
-    MPlug outMesh = fnFp.findPlug("oMesh", false);
-    MPlugArray dsts;
-    outMesh.connectedTo(dsts, false, true);
+    // the light mesh of a tRetopo when the fat has one: its rest consumers (the Orig, the tPart) and the first inner deformer
+    // (an inputGeometry) are told apart
+    const MString rtName = retopoOfFatProject(fatProject);
+    MObject rtObj;
+    {
+        MSelectionList rs;
+        if (rtName.length() > 0) { rs.add(rtName); rs.getDependNode(0, rtObj); }
+    }
+    MPlug outMesh = rtObj.isNull() ? fnFp.findPlug("oMesh", false) : MFnDependencyNode(rtObj).findPlug("outMesh", false);
+    MPlugArray dsts, rtNext;
+    {
+        MPlugArray all;
+        outMesh.connectedTo(all, false, true);
+        for (unsigned int i = 0; i < all.length(); ++i)
+        {
+            if (!rtObj.isNull() && MFnAttribute(all[i].attribute()).name() == "inputGeometry") rtNext.append(all[i]);
+            else dsts.append(all[i]);
+        }
+    }
     MPlug origIn;
     for (unsigned int i = 0; i < dsts.length() && origIn.isNull(); ++i)
         if (dsts[i].node().hasFn(MFn::kMesh)) origIn = dsts[i];
@@ -2021,24 +2296,41 @@ MStatus bakeFatProject(MDGModifier& wireMod, MDGModifier& deleteMod, const MStri
     MPlug outGeo = fnFp.findPlug("outputGeometry", false).elementByLogicalIndex(0);
     MPlugArray src, next;
     inGeo.connectedTo(src, true, false);
-    outGeo.connectedTo(next, false, true);
+    if (rtObj.isNull()) outGeo.connectedTo(next, false, true);
+    else next = rtNext;
     MPlug innerHead = MFnDependencyNode(origIn.node()).findPlug("worldMesh", false).elementByLogicalIndex(0);
 
     for (unsigned int i = 0; i < dsts.length(); ++i) wireMod.disconnect(outMesh, dsts[i]);
     if (src.length() > 0) wireMod.disconnect(src[0], inGeo);
-    for (unsigned int i = 0; i < next.length(); ++i) wireMod.disconnect(outGeo, next[i]);
+    for (unsigned int i = 0; i < next.length(); ++i) wireMod.disconnect(rtObj.isNull() ? outGeo : outMesh, next[i]);
     for (unsigned int i = 0; i < next.length(); ++i) wireMod.connect(innerHead, next[i]);
+    // the two nodes go together: the plugs between them are cut first (a modifier deleting both with the plugs connected fails)
+    if (!rtObj.isNull())
+    {
+        const struct { const char* name; bool fromProject; } between[] = {{"oProjected", true}, {"oLiftLimit", true}, {"oHitKind", true},
+                                                                         {"oMapIdx", false}, {"oMapWeights", false}, {"oMapCount", false}};
+        for (const auto& b : between)
+        {
+            MFnDependencyNode fnRtBake(rtObj);
+            const MPlug from = (b.fromProject ? fnFp : fnRtBake).findPlug(b.name, false);
+            MPlugArray to;
+            from.connectedTo(to, false, true);
+            for (unsigned int i = 0; i < to.length(); ++i)
+                if (to[i].node() == (b.fromProject ? rtObj : fpObj)) wireMod.disconnect(from, to[i]);
+        }
+    }
     MStatus s = wireMod.doIt();
     if (s)
     {
         lockFatProject(fatProject, false);
+        if (!rtObj.isNull()) deleteMod.deleteNode(rtObj);
         deleteMod.deleteNode(fpObj);
         s = deleteMod.doIt();
         if (!s) { lockFatProject(fatProject, true); wireMod.undoIt(); }
     }
     if (!s)
     {
-        MGlobal::displayError(MString("[fem] -fatBake: failed on ") + fatProject);
+        MGlobal::displayError(MString("[fem] -fatBake: failed on ") + fatProject + " (" + s.errorString() + ")");
         return s;
     }
     // 3. The inner Orig, now without input, holds the geometry (saved with the scene)
@@ -2366,7 +2658,10 @@ static MString modelFatProject(const MString& xform)
 {
     const MString shape = visibleMeshShape(xform);
     const MString src = shape.length() > 0 ? upstreamPlugOf(shape + ".inMesh") : MString();
-    return src.length() > 0 && nodeTypeOf(nodeOfPlug(src)) == "tFatProject" ? nodeOfPlug(src) : MString();
+    if (src.length() == 0) return MString();
+    const MString type = nodeTypeOf(nodeOfPlug(src));
+    // a model fed by the light mesh of a tRetopo: the tFatProject upstream is its history too
+    return type == "tFatProject" ? nodeOfPlug(src) : type == "tRetopo" ? fatProjectOfRetopo(nodeOfPlug(src)) : MString();
 }
 
 // FEM inner Orig fed by a model mesh (an intermediate shape of a simulated mesh), "" when none
@@ -2400,7 +2695,7 @@ bool isFatInnerModel(const MString& meshTransform)
 MString fatProjectFemInner(const MString& fatProject)
 {
     MStringArray dsts = melStrArr(MString("listConnections -plugs true -source false -destination true -type mesh \"")
-                                  + fatProject + ".oMesh\"");
+                                  + fatInnerPlug(fatProject) + "\"");
     for (unsigned int i = 0; i < dsts.length(); ++i)
     {
         const MString node = nodeOfPlug(trimResult(dsts[i]));
@@ -2417,7 +2712,7 @@ MStatus extractFatInnerModel(MStringArray& undoCmds, const MString& fatProject, 
 {
     // 1. The inner Orig fed by oMesh (intermediate shape at the head of the FEM inner chain)
     MStringArray dsts = melStrArr(MString("listConnections -plugs true -source false -destination true -type mesh \"")
-                                  + fatProject + ".oMesh\"");
+                                  + fatInnerPlug(fatProject) + "\"");
     MString origPlug;
     for (unsigned int i = 0; i < dsts.length() && origPlug.length() == 0; ++i)
     {
@@ -2456,17 +2751,20 @@ MStatus extractFatInnerModel(MStringArray& undoCmds, const MString& fatProject, 
     }
     undoCmds.append(deleteIfExists(xName));
     melExec(MString("sets -edit -forceElement initialShadingGroup \"") + xName + "|" + shape + "\";");
-    melExec(MString("connectAttr -f \"") + fatProject + ".oMesh\" \"" + xName + "|" + shape + ".inMesh\";");
+    melExec(MString("connectAttr -f \"") + fatInnerPlug(fatProject) + "\" \"" + xName + "|" + shape + ".inMesh\";");
 
     // 3. The tFatProject leaves the inner stack: the inner Orig heads it again (input[0] stays: the outer rest). It is the
     //    history of the model now (Delete History on the model deletes it): no more lock
     lockFatProject(fatProject, false);
     undoCmds.append(MString("fem -fatLock \"") + fatProject + "\";");
-    const MString outGeo = fatProject + ".outputGeometry[0]";
+    const MString outGeo = fatStackPlug(fatProject);
+    const bool viaRetopo = outGeo != fatProject + ".outputGeometry[0]";
     MStringArray next = melStrArr(MString("listConnections -plugs true -source false -destination true \"") + outGeo + "\"");
     for (unsigned int i = 0; i < next.length(); ++i)
     {
         const MString d = trimResult(next[i]);
+        // the light mesh also feeds the model and the Orig: only the first deformer of the inner stack leaves it
+        if (viaRetopo && (d.length() < 14 || std::string(d.asChar()).compare(d.length() - 14, 14, ".inputGeometry") != 0)) continue;
         melExec(MString("disconnectAttr \"") + outGeo + "\" \"" + d + "\";");
         melExec(MString("connectAttr -f \"") + innerOrig + ".worldMesh[0]\" \"" + d + "\";");
         undoCmds.append(MString("connectAttr -f \"") + outGeo + "\" \"" + d + "\";");
@@ -2474,7 +2772,7 @@ MStatus extractFatInnerModel(MStringArray& undoCmds, const MString& fatProject, 
 
     // 4. The model feeds the inner rest (replaces oMesh -> Orig.inMesh)
     melExec(MString("connectAttr -f \"") + xName + "|" + shape + ".outMesh\" \"" + origPlug + "\";");
-    undoCmds.append(MString("connectAttr -f \"") + fatProject + ".oMesh\" \"" + origPlug + "\";");
+    undoCmds.append(MString("connectAttr -f \"") + fatInnerPlug(fatProject) + "\" \"" + origPlug + "\";");
 
     // 5. Delete History on the model must stop before the Origs the tFatProject reads (outer, simulated targets)
     protectFatProjectInputs(&undoCmds, fatProject);
@@ -3359,10 +3657,10 @@ static MString chainOriginShape(const MString& meshTransform, MPlug* headSrc, MP
 
         // A projected fat inner: the chain starts at its tFatProject, whose oMesh holds the rest geometry in the inner
         // Orig (the projection reads the OUTER rest through input[0])
-        if (fn.typeName() == "tFatProject")
+        if (fn.typeName() == "tFatProject" || fn.typeName() == "tRetopo")
         {
             MPlugArray dsts;
-            fn.findPlug("oMesh", false).connectedTo(dsts, false, true);
+            fn.findPlug(fn.typeName() == "tRetopo" ? "outMesh" : "oMesh", false).connectedTo(dsts, false, true);
             for (unsigned int i = 0; i < dsts.length(); ++i)
             {
                 MDagPath found;
@@ -7686,11 +7984,12 @@ MString findFat(const MString& name)
 {
     const MString t = nodeTypeOf(name);
     if (t == "tFat") return name;
+    if (t == "tRetopo") return findFat(fatProjectOfRetopo(name));
     MString geo;
     if (t == "tFatProject")
     {
         MStringArray dst = melStrArr(MString("listConnections -plugs true -source false -destination true \"")
-                                     + name + ".oMesh\"");
+                                     + fatInnerPlug(name) + "\"");
         for (unsigned int i = 0; i < dst.length() && geo.length() == 0; ++i)
         {
             // the inner Orig, or tGeo itself once the inner is deleted (Maya reconnects oMesh to what the Orig fed)
@@ -8060,7 +8359,7 @@ MStatus relinkFatMesh(MStringArray& undoCmds, const MString& fatName, int side, 
         MObject fpObj;
         sel.add(fatProject);
         sel.getDependNode(0, fpObj);
-        MObject meshData = MFnDependencyNode(fpObj).findPlug("oMesh", false).asMObject();
+        MObject meshData = fatProjectInnerData(fatProject);
         if (meshData.isNull() || MFnMesh(meshData).numVertices() == 0)
         {
             MGlobal::displayError(MString("[fem] -fatInner: the projection of ") + fatProject + " is empty");

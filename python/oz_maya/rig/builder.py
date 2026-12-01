@@ -127,6 +127,10 @@ class Builder(RigModel):
                 else:
                     node.refs[base.SOLVER_REF] = ids[xform]
                 nodes.append(node)
+        # the retopo of a plain mesh belongs to no solver
+        for item in found:
+            if item.type == "tRetopo" and item.solver is None:
+                nodes.append(base.node_class(item.type).read(item, rctx))
         _unique_ids(nodes)
         cmds.currentTime(start)
         rig_meshes = []
@@ -200,11 +204,12 @@ class Builder(RigModel):
         is). A name the scene has is never touched. A stored geometry without points (store_points=False) is not created:
         _resolve reports the name and the nodes using it are skipped.
         """
-        referenced = set()
+        referenced, built = set(), set()
         for node in self.nodes:
             referenced.update(node.ref_names())
+            built.update(node.created_names())   # made by the build (the generated inner of a fat, the light mesh of a tRetopo)
         self.created_geometry = set()
-        for name in sorted(self.meshes.keys() & referenced):
+        for name in sorted(self.meshes.keys() & referenced - built):
             stored = self.meshes[name]
             curve = stored.get("kind") == "curve"
             if "points" not in stored or not (curve and "knots" in stored or not curve and "counts" in stored):
@@ -334,7 +339,8 @@ class Builder(RigModel):
             report.note("the rig keys are in {:g} fps, the scene is in {:g} fps: key times converted".format(
                 rig_fps, scene.frames_per_second()))
         ordered = sorted(rig.nodes, key=lambda n: (n.ORDER, rig.nodes.index(n)))
-        first = [n for n in ordered if n.CATEGORY == "maya_deformers" or n.TYPE == "tSolverTransform"]
+        first = [n for n in ordered if n.CATEGORY == "maya_deformers" or n.TYPE == "tSolverTransform"
+                 or (n.TYPE == "tRetopo" and n.kind() == "mesh" and not n.refs.get(base.SOLVER_REF))]
         with SolverSuspended() as suspended:
             ctx.suspended = suspended
             for node in first:

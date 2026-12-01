@@ -849,13 +849,23 @@ static void prepareFatProjectDraw(TSolverDrawData* dd)
             const DrawFatSurface& in = dd->draw.fatSurfaces[(size_t)b.inner];
             const DrawFatSurface& out = dd->draw.fatSurfaces[(size_t)b.outer];
             const size_t nIn = in.verts.size() / 3, nOut = out.verts.size() / 3;
-            // retopo inner (fem -fatRetopo): the outer end of a light vertex = its anchors on the outer
-            const MIntArray anchors = nIn != nOut ? intArray("retopoAnchors") : MIntArray();
-            MDoubleArray anchorW;
-            if (anchors.length())
+            // retopo inner (the tRetopo of the fat): the outer end of a light vertex = its anchors on the outer
+            MObject rtNode;
             {
-                MObject obj = fn.findPlug("retopoWeights", false).asMObject();
-                if (!obj.isNull()) anchorW = MFnDoubleArrayData(obj).array();
+                MPlugArray rts;
+                fn.findPlug("oProjected", false).connectedTo(rts, false, true);
+                for (unsigned int r = 0; r < rts.length() && rtNode.isNull(); ++r)
+                    if (MFnDependencyNode(rts[r].node()).typeName() == "tRetopo") rtNode = rts[r].node();
+            }
+            MIntArray anchors;
+            MDoubleArray anchorW;
+            if (nIn != nOut && !rtNode.isNull())
+            {
+                MFnDependencyNode fnRt(rtNode);
+                MObject ao = fnRt.findPlug("retopoAnchors", false).asMObject();
+                if (!ao.isNull()) anchors = MFnIntArrayData(ao).array();
+                MObject wo = fnRt.findPlug("retopoWeights", false).asMObject();
+                if (anchors.length() && !wo.isNull()) anchorW = MFnDoubleArrayData(wo).array();
             }
             const bool viaAnchors = anchors.length() == 3 * nIn && anchorW.length() == 3 * nIn;
             const size_t n = viaAnchors ? nIn : std::min(nIn, nOut);

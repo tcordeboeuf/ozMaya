@@ -78,7 +78,7 @@ private:
     MStatus doFatTargetPrune(const MArgDatabase& adb);
     MStatus doFatRelink     (const MArgDatabase& adb, int side);
     MStatus doFatSculpt     (const MArgDatabase& adb, int action);
-    MStatus doFatRetopo     (const MArgDatabase& adb, int mode);
+    MStatus doRetopo        (const MArgDatabase& adb, int mode, bool fatAlias);
     MStatus doFatProjectInner(const MArgDatabase& adb, bool remove);
     MStatus doFatInnerModel (const MArgDatabase& adb);
     MStatus doFatCreateInner(const MArgDatabase& adb);

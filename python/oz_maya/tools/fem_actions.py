@@ -882,7 +882,7 @@ def prune_fat_targets(min_hits=1):
 
 
 def extract_fat_sculpt():
-    """Copy the inner of the selected projected fat to <outer>_fatInnerSculpt and select it, ready to sculpt."""
+    """Copy the light mesh of the selected projected fat (its tRetopo output) to <outer>_fatInnerSculpt and select it, ready to sculpt."""
     fat = _selected_fat_project()
     if not fat:
         _warn("Select a projected fat (tFatProject, outer or inner mesh).")
@@ -924,7 +924,7 @@ def bake_fat_project():
 
 
 def retopo_fat_project(remove=False):
-    """Lighter inner of the selected projected fat (tFatProject.retopoRatio / retopoMethod / retopoSymmetry), or back to
+    """Lighter inner of the selected projected fat (tRetopo.retopoRatio / retopoMethod / retopoSymmetry), or back to
     the outer topology."""
     fat = _selected_fat_project()
     if not fat:

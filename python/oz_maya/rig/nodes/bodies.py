@@ -32,9 +32,12 @@ _REGION_ATTRS = (("enable", "regionEnable"), ("tet_size", "regionTetSize"),
 # (startFrame comes from the solver; recompute is written last, so that the build settings are projected)
 _PROJECT_MAPS = create.FAT_PROJECT_MAPS
 _PROJECT_SKIP = ("startFrame", "recompute")
-# tFatProject retopo (fem -fatRetopo, docs/theory/fat.rst "Retopo of the inner"): stored light topology, anchors and lifts
+# tRetopo: the frozen topology (attribute of the node, key of the record data, array type)
 _RETOPO_ARRAYS = (("faces", "retopoFaces", "Int32Array"), ("anchors", "retopoAnchors", "Int32Array"),
                   ("weights", "retopoWeights", "doubleArray"), ("lifts", "retopoLifts", "doubleArray"))
+_RETOPO_SKIP = tuple(attr for _, attr, _ in _RETOPO_ARRAYS) + ("featureEdges",)
+# the sculpt of a tRetopo: its settings are attrs of the record only when a sculpt is connected
+_SCULPT_ATTRS = tuple(create.RETOPO_SCULPT_ATTRS)
 
 
 def _register_created(ctx, created):
@@ -195,6 +198,12 @@ def _fat_project(fat):
     sources = scene.sources(fat + ".iInner")
     found = scene.chain_deformers(scene.transform_of(sources[0]), ("tFatProject",)) if sources else None
     return found[0][0] if found else None
+
+
+def _retopo_of_project(fat_project):
+    """tRetopo downstream of a tFatProject (its light inner), None when the inner keeps the topology of the projection."""
+    found = cmds.listConnections(fat_project + ".oProjected", source=False, destination=True, type="tRetopo") or []
+    return found[0] if found else None
 
 
 def _target_indices(fat_project):
@@ -359,7 +368,7 @@ class FatNode(_model.FatNode, RigNode):
 
     @staticmethod
     def _read_project(node, fat_project, rctx):
-        """Projection block: targets (iTarget order), settings, the maps of the inner, sculpt and its capture."""
+        """Projection block: targets (iTarget order), settings and the maps of the inner (the sculpt is the one of the tRetopo)."""
         targets, enables, matrices = [], [], []
         for index in cmds.getAttr(fat_project + ".iTarget", multiIndices=True) or []:
             elem = "{}.iTarget[{}]".format(fat_project, index)
@@ -378,25 +387,15 @@ class FatNode(_model.FatNode, RigNode):
         for attr, default in _PROJECT_MAPS:
             values = cmds.getAttr("{}.{}".format(fat_project, attr)) or []
             node.maps[attr] = Map(role="inner", values=values or None, default=default)
-        sculpt = scene.sources(fat_project + ".iSculpt")
-        if sculpt:
-            node.refs["sculpt"] = scene.transform_of(sculpt[0])
         if scene.sources(fat_project + ".iSource"):
             project["source"] = True
-        capture = cmds.getAttr(fat_project + ".sculptCapture") or []
-        if capture:
-            project["sculpt_capture"] = [[round(c, 6) for c in point[:3]] for point in capture]
-        retopo = dict((key, list(cmds.getAttr("{}.{}".format(fat_project, attr)) or []))
-                      for key, attr, _ in _RETOPO_ARRAYS)
-        if retopo["faces"]:
-            outer = scene.sources(fat_project + ".input[0].inputGeometry")
-            retopo["outer_vertices"] = cmds.polyEvaluate(outer[0], vertex=True) if outer else None
-            project["retopo"] = retopo
         node.data["project"] = project
         # the inner of a generated fat has the vertex order of the outer: its maps go through the outer, which is exact
-        # whatever the projection state of the target inner when they are written; a retopo or a modelled inner has
-        # its own topology
-        role = "inner" if project.get("retopo") or project.get("source") else "outer"
+        # whatever the projection state of the target inner when they are written; a light inner (its tRetopo has a topology) or a
+        # modelled inner has its own topology
+        retopo = _retopo_of_project(fat_project)
+        light = bool(retopo and cmds.getAttr(retopo + ".retopoFaces"))
+        role = "inner" if light or project.get("source") else "outer"
         for attr, _ in _PROJECT_MAPS:
             node.maps[attr].role = role
 
@@ -483,117 +482,36 @@ class FatNode(_model.FatNode, RigNode):
         ctx.write_part(fat_project, self.parts.get("project") or {})
         if "maps" not in ctx.aspects:
             return
-        # the retopo first: the maps of the inner are written on its final topology
-        self._apply_retopo(fat_project, ctx, label)
+        # the maps of a light inner are written once its tRetopo has its topology (post_build)
+        if self._retopo_record(ctx):
+            return
+        self._write_project_maps(fat_project, ctx)
+
+    def _retopo_record(self, ctx):
+        """The tRetopo record of the rig that lights the inner of this fat, None when there is none."""
+        for other in ctx.builder.nodes:
+            if other.TYPE == "tRetopo" and other.kind() == "fat" and other.refs.get("target") == self.refs.get("inner")                     and other.has_topology():
+                return other
+        return None
+
+    def _write_project_maps(self, fat_project, ctx):
         for attr, _ in _PROJECT_MAPS:
             map_ = self.maps.get(attr)
             values = ctx.map_values(self, attr, map_) if map_ is not None and map_.values is not None else []
             if values is not None:
                 cmds.setAttr("{}.{}".format(fat_project, attr), values, type="doubleArray")
 
-    def _apply_retopo(self, fat_project, ctx, label):
-        """
-        Light inner (fem -fatRetopo) before the maps of the nodes keyed by the inner: the stored topology as it is on the
-        same outer topology (no mirror), else computed again with the stored settings (part "project").
-        """
-        retopo = self.data["project"].get("retopo")
-        if not retopo:
-            return
-        outer = scene.sources(fat_project + ".input[0].inputGeometry")
-        n_outer = cmds.polyEvaluate(outer[0], vertex=True) if outer else None
-        anchors = retopo.get("anchors") or []
-        same = (not ctx.mirror_axis and n_outer is not None and retopo.get("outer_vertices") == n_outer
-                and anchors and max(anchors) < n_outer)
-        arrays = dict((key, retopo.get(key) or []) for key, _, _ in _RETOPO_ARRAYS)
-        if not same and ctx.mirror_axis:
-            # mirror: the stored topology carried through the vertex map of the mirrored outers (exact mirror)
-            mapped = self._mirror_anchors(ctx, anchors, outer[0] if outer else None)
-            if mapped is not None:
-                faces = list(arrays["faces"])
-                for t in range(0, len(faces) - 2, 3):
-                    faces[t + 1], faces[t + 2] = faces[t + 2], faces[t + 1]
-                arrays["faces"], arrays["anchors"] = faces, mapped
-                same = True
-                # vertex k of the mirrored inner is the mirror of the stored vertex k: its maps go by index (an
-                # interpolation on the inner not projected yet would blur them, and the depth map drives the projection)
-                ctx.index_meshes.add(self.refs["inner"])
-                # the cached inner geometry (if read before) has the topology before the retopo
-                ctx._targets.pop(ctx.scene_name(self.refs["inner"]), None)
-                ctx.report.note("{}: retopo mirrored (inner maps by index)".format(label))
-        if not same:
-            scene.run_fem("-fatRetopo {}".format(scene.quote([fat_project])))
-            ctx.report.note("{}: retopo computed again (other outer topology)".format(label))
-            return
-        # a mesh fed by oMesh (and the inner stack fed by outputGeometry[0]) keeps its old faces when only the topology
-        # changes: reconnected around the change
-        outputs = (fat_project + ".oMesh", fat_project + ".outputGeometry[0]")
-        dests = [(out, dest) for out in outputs
-                 for dest in cmds.listConnections(out, source=False, destination=True, plugs=True) or []]
-        for out, dest in dests:
-            cmds.disconnectAttr(out, dest)
-        for key, attr, data_type in _RETOPO_ARRAYS:
-            cmds.setAttr("{}.{}".format(fat_project, attr), arrays[key], type=data_type)
-        for out, dest in dests:
-            cmds.connectAttr(out, dest)
-        self._sync_part_count(ctx.scene_name(self.refs["inner"]))
-
-    @staticmethod
-    def _sync_part_count(inner):
-        """The inner changed topology (retopo arrays written): the tPart of the fat takes its new vertex count, as
-        `fem -fatRetopo` does. The maps of the sim mesh stack are written after, by the nodes keyed by the inner."""
-        tpart = scene.tpart_of(inner) if inner else None
-        if not tpart:
-            return
-        after = om.MFnMesh(scene.dag_path(scene.rest_shape_of(inner))).numVertices
-        counts = list(cmds.getAttr(tpart + ".partCounts") or [])
-        if counts and counts[0] != after:
-            counts[0] = after
-            cmds.setAttr(tpart + ".partCounts", counts, type="Int32Array")
-
-    def _mirror_anchors(self, ctx, anchors, outer_shape, tolerance=0.01):
-        """
-        Anchors of the stored outer carried onto the mirrored target outer: every stored outer vertex mirrored must land
-        on a target outer vertex (within tolerance cm). None when the outers are not exact mirrors.
-        """
-        source = ctx.builder.meshes.get(self.refs.get("outer")) or {}
-        points = source.get("points")
-        if not points or not outer_shape:
-            return None
-        axis = interpolate.AXES[ctx.mirror_axis.lower()]
-        sel = om.MSelectionList()
-        sel.add(outer_shape)
-        target = [(p.x, p.y, p.z) for p in om.MFnMesh(sel.getDagPath(0)).getPoints(om.MSpace.kWorld)]
-        cell = 2.0 * tolerance
-        grid = {}
-        for index, p in enumerate(target):
-            grid.setdefault(tuple(int(math.floor(c / cell)) for c in p), []).append(index)
-        mapping = {}
-        for v in set(anchors):
-            if v >= len(points):
-                return None
-            q = list(points[v])
-            q[axis] = -q[axis]
-            key = tuple(int(math.floor(c / cell)) for c in q)
-            best, best_d = None, tolerance * tolerance
-            for di in (-1, 0, 1):
-                for dj in (-1, 0, 1):
-                    for dk in (-1, 0, 1):
-                        for u in grid.get((key[0] + di, key[1] + dj, key[2] + dk), ()):
-                            d = sum((a - b) ** 2 for a, b in zip(target[u], q))
-                            if d < best_d:
-                                best, best_d = u, d
-            if best is None:
-                return None
-            mapping[v] = best
-        return [mapping[v] for v in anchors]
-
     def post_build(self, ctx):
         """Clip planes (the stored transforms, or locators at their stored world matrix) and cuts (edge ids)."""
         fat = ctx.built.get(self.id)
         if not fat:
             return
+        if self.projected() and "maps" in ctx.aspects and self._retopo_record(ctx):
+            fat_project = _fat_project(fat)
+            if fat_project:
+                self._write_project_maps(fat_project, ctx)
         self._build_cuts(fat, ctx)
-        self._build_sculpt(fat, ctx)
+        self._build_recompute(fat, ctx)
         clips = self.data.get("clips") or []
         if not clips:
             return
@@ -671,82 +589,11 @@ class FatNode(_model.FatNode, RigNode):
                 weights = self._remap_values(ctx, self.refs["outer"], weights) or []
             cmds.setAttr(elem + ".seamOuterWeights", weights, type="doubleArray")
 
-    def _build_sculpt(self, fat, ctx):
-        """
-        Projected fat, once its values are written: the sculpt (fem -fatSculpt; the mesh is recreated from its stored
-        geometry when missing), the stored capture of the offset mode (fem -fatSculpt captures the current projection),
-        then recompute (off freezes the projection, so it comes last).
-        """
+    def _build_recompute(self, fat, ctx):
+        """Projected fat, once its values are written: recompute (off freezes the projection, so it comes last)."""
         fat_project = _fat_project(fat) if self.projected() else None
-        if not fat_project:
-            return
-        label = "{} sculpt".format(self.label())
-        project = self.data["project"]
-        sculpt = self.refs.get("sculpt")
-        if sculpt:
-            mesh = ctx.scene_name(sculpt) or self._recreate_sculpt(fat, ctx, label)
-            current = scene.sources(fat_project + ".iSculpt")
-            if mesh and (not current or scene.long_name(scene.transform_of(current[0])) != scene.long_name(mesh)):
-                scene.run_fem("-fatSculpt {}".format(scene.quote([fat_project, mesh])))
-        capture = project.get("sculpt_capture")
-        if capture and "attributes" in ctx.aspects:
-            points = self._points_on_outer(ctx, capture, label + " capture")
-            if points is not None:
-                cmds.setAttr(fat_project + ".sculptCapture", len(points), *[tuple(p) + (1.0,) for p in points],
-                             type="pointArray")
-        if "attributes" in ctx.aspects and "recompute" in project:
-            cmds.setAttr(fat_project + ".recompute", project["recompute"])
-
-    def _recreate_sculpt(self, fat, ctx, label):
-        """
-        Sculpt mesh missing from the scene: rebuilt from its stored world geometry, as stored on the same outer
-        topology, else (mirror, other topology) with the topology of the generated inner and the stored positions
-        mapped through the outer correspondence (the sculpt has the vertex order of the inner, which is the outer one).
-        """
-        sculpt = self.refs["sculpt"]
-        stored = ctx.builder.meshes.get(sculpt)
-        if not stored or not stored.get("points"):
-            ctx.report.skip(label, "{} is not in the scene and the rig stores no geometry to recreate it".format(sculpt))
-            return None
-        name = sculpt.split("|")[-1].split(":")[-1]
-        outer = self.refs["outer"]
-        if not ctx.mirror_axis and ctx.same_topology(outer) \
-                and stored.get("vertices") == ctx.vertex_count(ctx.scene_name(outer)):
-            mesh = scene.create_mesh(stored, name)
-        else:
-            points = self._points_on_outer(ctx, stored["points"], label)
-            inner = ctx.target_mesh(_fat_inner(fat))
-            if points is None or not inner:
-                return None
-            mesh = scene.create_mesh({"points": points, "counts": inner["counts"], "connects": inner["connects"]}, name)
-        mesh = scene.short(mesh)
-        ctx.resolved[sculpt] = mesh
-        ctx.report.note("{}: {} recreated from the stored geometry".format(label, mesh))
-        return mesh
-
-    def _points_on_outer(self, ctx, points, label):
-        """
-        Per vertex positions in the vertex order of the outer (sculpt, capture) on the target outer: as stored on the
-        same topology, else the stored positions placed (mirror / alignment) and blended by the outer correspondence.
-        None when they cannot be mapped (reported).
-        """
-        outer = self.refs["outer"]
-        target = ctx.scene_name(outer)
-        count = ctx.vertex_count(target)
-        if not ctx.mirror_axis and len(points) == count and ctx.same_topology(outer):
-            return [list(p) for p in points]
-        stored = ctx.builder.meshes.get(outer) or {}
-        if not ctx.can_interpolate(outer) or len(points) != stored.get("vertices"):
-            ctx.report.skip(label, "{} has another topology and the rig stores no outer geometry to map the {} "
-                                   "positions".format(target, len(points)))
-            return None
-        place = _placement(ctx, outer, target)
-        placed = [place(p) for p in points]
-        correspondence = ctx.correspondence(outer, target)
-        columns = [correspondence.apply([p[axis] for p in placed]) for axis in range(3)]
-        ctx.report.remap(label, "positions mapped from {} to {} vertices ({})".format(
-            len(points), count, "mirror" if ctx.mirror_axis else "topology"))
-        return [list(p) for p in zip(*columns)]
+        if fat_project and "attributes" in ctx.aspects and "recompute" in self.data["project"]:
+            cmds.setAttr(fat_project + ".recompute", self.data["project"]["recompute"])
 
     @staticmethod
     def _remap_edges(ctx, mesh, pairs):
@@ -822,6 +669,224 @@ class FatNode(_model.FatNode, RigNode):
         if not ctx.can_interpolate(mesh):
             return None
         return ctx.correspondence(mesh, ctx.scene_name(mesh)).apply(values)
+
+
+@register
+class RetopoNode(_model.RetopoNode, RigNode):
+    """
+    tRetopo: the frozen light topology of a projected fat inner (refs source = the outer, target = the inner) or of a mesh (source = the
+    mesh, target = its light mesh). Built after its tFat, before the bodies keyed by the inner: the inner has its final topology when
+    their maps are written. A mirror build carries the anchors through the vertex map of the mirrored sources.
+    """
+    @classmethod
+    def read(cls, found, rctx):
+        node = cls("retopo:" + found.refs["target"], scene.short(found.node))
+        node.refs["source"] = found.refs["source"]
+        node.refs["target"] = found.refs["target"]
+        sculpt = scene.sources(found.node + ".iSculpt")
+        rctx.read_attrs(node, found.node, skip=_RETOPO_SKIP + (() if sculpt else _SCULPT_ATTRS))
+        node.data["kind"] = found.info["kind"]
+        if sculpt:
+            node.refs["sculpt"] = scene.transform_of(sculpt[0])
+            capture = cmds.getAttr(found.node + ".sculptCapture") or []
+            if capture:
+                node.data["sculpt_capture"] = [[round(c, 6) for c in point[:3]] for point in capture]
+        for key, attr, _ in _RETOPO_ARRAYS:
+            node.data[key] = list(cmds.getAttr("{}.{}".format(found.node, attr)) or [])
+        edges = list(cmds.getAttr(found.node + ".featureEdges") or [])
+        if edges:
+            node.data["feature_edges"] = edges
+        node.data["source_vertices"] = cmds.polyEvaluate(found.refs["source"], vertex=True)
+        return node
+
+    def create(self, ctx):
+        if self.kind() == "fat":
+            found = scene.chain_deformers(ctx.scene_name(self.refs["target"]), ("tFatProject",))
+            fat_project = found[0][0] if found else None
+            if not fat_project:
+                ctx.report.skip(self.label(), "{} has no tFatProject".format(self.refs["target"]))
+                return None
+            return scene.run_fem("-retopoNode {}".format(scene.quote([fat_project])))
+        before = cmds.ls(type="tRetopo") or []
+        scene.run_fem("-retopoNode -plainMesh {}".format(scene.quote([ctx.scene_name(self.refs["source"])])))
+        created = scene.new_nodes("tRetopo", before)
+        if not created:
+            return None
+        light = cmds.listConnections(created[0] + ".outMesh", source=False, destination=True, type="mesh") or []
+        if light:
+            xform = scene.transform_of(light[0])
+            ctx.resolved[self.refs["target"]] = xform
+        return created[0]
+
+    def apply(self, node, ctx, created):
+        ctx.write_attrs(node, self.attrs, self.keys, self.ramps)
+        if "maps" not in ctx.aspects or not self.has_topology():
+            return
+        arrays = dict((key, self.data.get(key) or []) for key, _, _ in _RETOPO_ARRAYS)
+        anchors = arrays["anchors"]
+        n_source = cmds.polyEvaluate(ctx.scene_name(self.refs["source"]), vertex=True)
+        same = (not ctx.mirror_axis and self.data.get("source_vertices") == n_source and anchors and max(anchors) < n_source)
+        if not same and ctx.mirror_axis:
+            mapped = self._mirror_anchors(ctx, anchors, ctx.scene_name(self.refs["source"]))
+            if mapped is not None:
+                faces = list(arrays["faces"])
+                for t in range(0, len(faces) - 2, 3):
+                    faces[t + 1], faces[t + 2] = faces[t + 2], faces[t + 1]
+                arrays["faces"], arrays["anchors"] = faces, mapped
+                same = True
+                # vertex k of the mirrored light mesh is the mirror of the stored vertex k: its maps go by index
+                if self.kind() == "fat":
+                    ctx.index_meshes.add(self.refs["target"])
+                    ctx._targets.pop(ctx.scene_name(self.refs["target"]), None)
+                ctx.report.note("{}: retopo mirrored (light maps by index)".format(self.label()))
+        if not same:
+            # another source topology: the frozen topology does not apply, it is computed again with the stored settings
+            scene.run_fem("-retopo {}".format(scene.quote([node])))
+            ctx.report.note("{}: retopo computed again (other source topology)".format(self.label()))
+            return
+        # a mesh fed by the light mesh keeps its old faces when only the topology changes: every consumer is reconnected around the change
+        out = node + ".outMesh"
+        dests = cmds.listConnections(out, source=False, destination=True, plugs=True) or []
+        for dest in dests:
+            cmds.disconnectAttr(out, dest)
+        for key, attr, data_type in _RETOPO_ARRAYS:
+            cmds.setAttr("{}.{}".format(node, attr), arrays[key], type=data_type)
+        for dest in dests:
+            cmds.connectAttr(out, dest)
+        if self.kind() == "fat":
+            self._sync_part_count(ctx.scene_name(self.refs["target"]))
+
+    def post_build(self, ctx):
+        """The sculpt (fem -fatSculpt; the mesh is recreated from its stored geometry when missing) on the light mesh in its final
+        topology, then its stored capture (the neutral of the offset mode; fem -fatSculpt captures the current light mesh)."""
+        node = ctx.built.get(self.id)
+        sculpt = self.refs.get("sculpt")
+        if not node or not sculpt or self.kind() != "fat":
+            return
+        label = "{} sculpt".format(self.label())
+        mesh = ctx.scene_name(sculpt) or self._recreate_sculpt(ctx, label)
+        current = scene.sources(node + ".iSculpt")
+        if mesh and (not current or scene.long_name(scene.transform_of(current[0])) != scene.long_name(mesh)):
+            scene.run_fem("-fatSculpt {}".format(scene.quote([node, mesh])))
+        capture = self.data.get("sculpt_capture")
+        if capture and mesh and "attributes" in ctx.aspects:
+            points = self._points_on_light(ctx, capture, label + " capture")
+            if points is not None:
+                cmds.setAttr(node + ".sculptCapture", len(points), *[tuple(p) + (1.0,) for p in points], type="pointArray")
+
+    def _light_count(self, ctx):
+        target = ctx.scene_name(self.refs["target"])
+        return ctx.vertex_count(target) if target else 0
+
+    def _points_on_light(self, ctx, points, label):
+        """Stored per vertex positions of the light mesh (sculpt, capture) on the built light mesh: as stored, or placed (mirror /
+        alignment) when the retopo was carried by index. None when the vertex count differs (reported)."""
+        if not self.has_topology():
+            return self._points_on_outer(ctx, points, label)
+        count = self._light_count(ctx)
+        if len(points) != count:
+            ctx.report.skip(label, "the light mesh has {} vertices, the rig stores {} positions (new retopo: sculpt again)".format(
+                count, len(points)))
+            return None
+        if ctx.mirror_axis or ctx.align:
+            place = _placement(ctx, self.refs["source"], ctx.scene_name(self.refs["source"]))
+            return [list(place(p)) for p in points]
+        return [list(p) for p in points]
+
+    def _points_on_outer(self, ctx, points, label):
+        """A retopo without topology passes the projection through: sculpt and capture are in the vertex order of the outer. On the
+        target outer: as stored on the same topology, else the stored positions placed (mirror / alignment) and blended by the outer
+        correspondence. None when they cannot be mapped (reported)."""
+        outer = self.refs["source"]
+        target = ctx.scene_name(outer)
+        count = ctx.vertex_count(target)
+        if not ctx.mirror_axis and len(points) == count and ctx.same_topology(outer):
+            return [list(p) for p in points]
+        stored = ctx.builder.meshes.get(outer) or {}
+        if not ctx.can_interpolate(outer) or len(points) != stored.get("vertices"):
+            ctx.report.skip(label, "{} has another topology and the rig stores no outer geometry to map the {} "
+                                   "positions".format(target, len(points)))
+            return None
+        place = _placement(ctx, outer, target)
+        placed = [place(p) for p in points]
+        correspondence = ctx.correspondence(outer, target)
+        columns = [correspondence.apply([p[axis] for p in placed]) for axis in range(3)]
+        ctx.report.remap(label, "positions mapped from {} to {} vertices ({})".format(
+            len(points), count, "mirror" if ctx.mirror_axis else "topology"))
+        return [list(p) for p in zip(*columns)]
+
+    def _recreate_sculpt(self, ctx, label):
+        """Sculpt mesh missing from the scene: rebuilt from its stored world geometry (the topology of the stored mesh when nothing
+        moves it, else the one of the built light mesh with the stored positions placed by index)."""
+        sculpt = self.refs["sculpt"]
+        stored = ctx.builder.meshes.get(sculpt)
+        if not stored or not stored.get("points"):
+            ctx.report.skip(label, "{} is not in the scene and the rig stores no geometry to recreate it".format(sculpt))
+            return None
+        name = sculpt.split("|")[-1].split(":")[-1]
+        if not ctx.mirror_axis and not ctx.align and stored.get("vertices") == self._light_count(ctx)                 and (self.has_topology() or ctx.same_topology(self.refs["source"])):
+            mesh = scene.create_mesh(stored, name)
+        else:
+            points = self._points_on_light(ctx, stored["points"], label)
+            light = ctx.target_mesh(ctx.scene_name(self.refs["target"]))
+            if points is None or not light:
+                return None
+            mesh = scene.create_mesh({"points": points, "counts": light["counts"], "connects": light["connects"]}, name)
+        mesh = scene.short(mesh)
+        ctx.resolved[sculpt] = mesh
+        ctx.report.note("{}: {} recreated from the stored geometry".format(label, mesh))
+        return mesh
+
+    @staticmethod
+    def _sync_part_count(inner):
+        """The inner changed topology (retopo arrays written): the tPart of the fat takes its new vertex count, as
+        `fem -fatRetopo` does. The maps of the sim mesh stack are written after, by the nodes keyed by the inner."""
+        tpart = scene.tpart_of(inner) if inner else None
+        if not tpart:
+            return
+        after = om.MFnMesh(scene.dag_path(scene.rest_shape_of(inner))).numVertices
+        counts = list(cmds.getAttr(tpart + ".partCounts") or [])
+        if counts and counts[0] != after:
+            counts[0] = after
+            cmds.setAttr(tpart + ".partCounts", counts, type="Int32Array")
+
+    def _mirror_anchors(self, ctx, anchors, outer_shape, tolerance=0.01):
+        """
+        Anchors of the stored outer carried onto the mirrored target outer: every stored outer vertex mirrored must land
+        on a target outer vertex (within tolerance cm). None when the outers are not exact mirrors.
+        """
+        source = ctx.builder.meshes.get(self.refs.get("source")) or {}
+        points = source.get("points")
+        if not points or not outer_shape:
+            return None
+        axis = interpolate.AXES[ctx.mirror_axis.lower()]
+        sel = om.MSelectionList()
+        sel.add(outer_shape)
+        target = [(p.x, p.y, p.z) for p in om.MFnMesh(sel.getDagPath(0)).getPoints(om.MSpace.kWorld)]
+        cell = 2.0 * tolerance
+        grid = {}
+        for index, p in enumerate(target):
+            grid.setdefault(tuple(int(math.floor(c / cell)) for c in p), []).append(index)
+        mapping = {}
+        for v in set(anchors):
+            if v >= len(points):
+                return None
+            q = list(points[v])
+            q[axis] = -q[axis]
+            key = tuple(int(math.floor(c / cell)) for c in q)
+            best, best_d = None, tolerance * tolerance
+            for di in (-1, 0, 1):
+                for dj in (-1, 0, 1):
+                    for dk in (-1, 0, 1):
+                        for u in grid.get((key[0] + di, key[1] + dj, key[2] + dk), ()):
+                            d = sum((a - b) ** 2 for a, b in zip(target[u], q))
+                            if d < best_d:
+                                best, best_d = u, d
+            if best is None:
+                return None
+            mapping[v] = best
+        return [mapping[v] for v in anchors]
+
 
 
 @register

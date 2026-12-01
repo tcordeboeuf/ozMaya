@@ -209,6 +209,17 @@ namespace fem_builder
     // tFat of a name: the node itself, a tFatProject, or a mesh of the fat ("" when not found)
     MString findFat(const MString& name);
 
+    // tRetopo of a name (docs/theory/fat.rst "Retopo"): the node itself, the one downstream of a tFatProject, of a tFat or of a mesh of
+    // the fat, or the one a plain mesh feeds / is fed by ("" when none). retopoFatProject: the tFatProject feeding a tRetopo.
+    MString findRetopo(const MString& name);
+    MString retopoFatProject(const MString& retopo);
+    // The tRetopo of a projected fat (created when absent: oProjected -> inMesh, lift limit, projection kind, rest = the outer, the
+    // closest point map back to the projection, the consumers of oMesh / outputGeometry[0] moved to its light mesh; empty topology =
+    // the projection as it is). Refused in source mode. Everything goes through `mod` (one undo).
+    MStatus insertFatRetopo(MDGModifier& mod, const MString& fatProject, MString& retopoOut);
+    // The tRetopo of a plain mesh: inMesh <- its shape, inMatrix <- its world matrix, rest = its Orig, the light mesh as a new mesh <mesh>_retopo at the root
+    MStatus createMeshRetopo(MStringArray& undoCmds, const MString& mesh, MString& retopoOut, MString& outXformOut);
+
     // tTets of a name: the node, or the tTets of a mesh stack (a source of a combined body -> its sim mesh); "" if none
     MString findTets(const MString& name);
 
@@ -257,10 +268,11 @@ namespace fem_builder
     MStatus autoAttachFat(MStringArray& undoCmds, const MString& fatProject, const MString& solverShape, int minHits,
                           MStringArray& createdNodes, int& attached);
 
-    // Sculpt of a projected fat. Extract: copy of the current inner (sculpt included) as
-    // <outer>_fatInnerSculpt, no history. Sculpt: connects mesh.outMesh / worldMatrix -> iSculpt / iSculptMatrix
-    // (live) after capturing the current projection in sculptCapture (offset mode); a vertex count other than the
-    // inner's is an error. SculptRemove: disconnects it (the mesh stays).
+    // Sculpt of a projected fat (it acts on the light mesh of its tRetopo, after the retopo). Extract: copy of the current light mesh
+    // (sculpt included) as <outer>_fatInnerSculpt, no history. Sculpt: connects mesh.outMesh / worldMatrix -> tRetopo.iSculpt /
+    // iSculptMatrix (live) after capturing the light mesh in sculptCapture (offset mode); a vertex count other than the light
+    // mesh's is an error. SculptRemove: disconnects it (the mesh stays). The fat must have a tRetopo (the command inserts one in
+    // passthrough).
     MStatus extractFatSculpt(MStringArray& undoCmds, const MString& fatProject, MString& meshOut);
     MStatus connectFatSculpt(MStringArray& undoCmds, const MString& fatProject, const MString& mesh);
     MStatus removeFatSculpt(MStringArray& undoCmds, const MString& fatProject);

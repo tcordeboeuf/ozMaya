@@ -83,16 +83,6 @@ public:
     static MObject  aOffsetMap;              // offsetMap / ofm
     static MObject  aRelaxMap;               // relaxMap / rlm  multiplier of the relax step (0 = raw projection)
 
-    // Sculpt: a mesh of the inner topology connected live. replace: lerp(projection, sculpt, weight);
-    // offset: pull_back_geo(neutral = projection, simulated = sculptCapture, sculpted = iSculpt), so the corrections
-    // follow a change of targets or settings. sculptCapture = the projection when the sculpt was connected.
-    static MObject  aSculpt;                 // iSculpt / isc
-    static MObject  aSculptMatrix;           // iSculptMatrix / ism  <- sculpt worldMatrix
-    static MObject  aSculptMode;             // sculptMode / scm  off / replace / offset
-    static MObject  aSculptWeight;           // sculptWeight / scw
-    static MObject  aSculptSmoothing;        // sculptSmoothing / scs  pull_back_geo smoothing passes (offset)
-    static MObject  aSculptCapture;          // sculptCapture / scc  pointArray, world cm (stored)
-
     // Inner orientation: on (default) = faces reversed, normals towards the targets like the modelled inners (the
     // normals of the fat volume point out of it); off = the outer orientation
     static MObject  aReverseNormals;         // reverseNormals / rvn
@@ -102,25 +92,13 @@ public:
     static MObject  aSource;                 // iSource / isr  <- <inner>_fatSource.outMesh (inner object space)
     static MObject  aSourceMatrix;           // sourceMatrix / srm  world matrix of the inner, captured at rest
 
-    // Retopo (docs/theory/fat.rst): lighter inner, the border of the outer kept exactly. Stored by
-    // fem -fatRetopo, empty = inner of the outer topology. Every light vertex = 3 outer vertex anchors + weights + a
-    // lift along the projected normal, replayed on every projection (the light topology never changes by itself).
-    static MObject  aRetopoFaces;            // retopoFaces / rtf  intArray, 3 per light triangle (outer orientation)
-    static MObject  aRetopoAnchors;          // retopoAnchors / rta  intArray, 3 outer vertex indices per light vertex
-    static MObject  aRetopoWeights;          // retopoWeights / rtw  doubleArray, 3 per light vertex
-    static MObject  aRetopoLifts;            // retopoLifts / rtl  doubleArray, cm per light vertex
-    static MObject  aRetopoRatio;            // retopoRatio / rtr  outer / light vertices asked to fem -fatRetopo
-    static MObject  aRetopoMethod;           // retopoMethod / rtm  qem / isotropic
-    static MObject  aRetopoMinAngle;         // retopoMinAngle / rtn  deg, smallest face angle a qem collapse may create
-    // Symmetric retopo of an outer across a plane (central edge loop kept, - half = mirror of the + half). The symmetry
-    // map is taken on the outer at rest (world cm), vertices matched within retopoSymmetryTolerance
-    static MObject  aRetopoSymmetry;         // retopoSymmetry / rts  off / x / y / z / auto (default)
-    static MObject  aRetopoSymmetryCenter;   // retopoSymmetryCenter / rsc  plane position on the axis (cm)
-    static MObject  aRetopoSymmetryTolerance;// retopoSymmetryTolerance / rst  cm
+    // Maps painted on a lighter inner (a tRetopo downstream, docs/theory/fat.rst "Retopo"): the closest point map of the tRetopo
+    // (3 light vertices + weights per projected vertex, built at rest) brings them back to the projection resolution. Connected from
+    // tRetopo.oMapIdx / oMapWeights / oMapCount, empty = the maps are painted on the projection itself.
+    static MObject  aMapIdx;                 // iMapIdx / imi  intArray
+    static MObject  aMapWeights;             // iMapWeights / imw  doubleArray
+    static MObject  aMapCount;               // iMapCount / imc  light vertex count of the map
 
-    // fem -fatRetopo: remeshes the last full resolution projection with the retopo settings into the 4 data objects of
-    // retopoFaces / retopoAnchors / retopoWeights / retopoLifts (the command sets them, undoable). report: summary.
-    MStatus buildRetopo(MObject& faces, MObject& anchors, MObject& weights, MObject& lifts, std::string& report);
     // The outer at rest in world cm (input[0] x outerRestMatrix), false when not connected
     bool outerRestPositions(std::vector<float>& out) const;
     // Map k (0 depth, 1 tension, 2 offset, 3 relax) at the projection resolution (outer, or source vertices) used by
@@ -131,12 +109,14 @@ public:
     static MObject  aDrawMode;               // drawMode / dwm  side colours / projection kind / thickness / target
     static MObject  aDrawLines;              // drawLines / dwl  outer -> inner segment per vertex
 
-    // Compute backend of the Oz geometry DLLs (projection, retopo, map transfer, pull-back): cpu (default, bit-identical
+    // Compute backend of the Oz geometry DLLs (projection, map transfer, pull-back): cpu (default, bit-identical
     // reference) / gpu (the GPU variant when available, else the CPU with a warning) / auto (docs/theory/fat.rst)
     static MObject  aComputeBackend;         // computeBackend / cbk
 
     // Outputs
-    static MObject  aOutMesh;                // oMesh / oMsh  fat inner, outer topology
+    static MObject  aOutMesh;                // oMesh / oMsh  fat inner (faces reversed with reverseNormals), outer topology
+    static MObject  aOutProjected;           // oProjected / opj  the same projection in the orientation of the outer: the input of a tRetopo
+    static MObject  aOutLiftLimit;           // oLiftLimit / oll  cm per vertex, thickness above minThickness: the lift limit of a tRetopo
     static MObject  aOutHitTarget;           // oHitTarget / oht  iTarget index per vertex, -1 off target
     static MObject  aOutHitKind;             // oHitKind / ohk  OzFatHitKind per vertex
     static MObject  aOutThickness;           // oThickness / oth  cm per vertex
@@ -147,9 +127,6 @@ public:
 
 private:
     MStatus computeProjection(MDataBlock& data);
-    // Applies the connected sculpt to the projected positions (world cm; `neutral` = the projected mesh), appends to
-    // `warning`. False when no sculpt applies.
-    bool applySculpt(MDataBlock& data, MFnMesh& neutral, std::vector<double>& pos, std::string& warning);
     static void onTimeChange(MTime& time, void* clientData);
 
     // Change held while the simulation runs, applied back at the start frame
@@ -169,18 +146,6 @@ private:
     std::vector<int>   m_tTris, m_tMesh;
     int                m_nTargets = 0, m_nTargetsSkipped = 0;
     double             m_lastMaxDistance = 0.0;   // resolved by the last projection (auto search radius)
-    // Last full resolution projection (outer topology, before the retopo and the sculpt): input of fem -fatRetopo
-    std::vector<float> m_fullPos, m_fullThickness;
-    std::vector<int>   m_fullTris;
-    // Retopo: maps painted on the light inner carried to the outer vertices, closest point of every outer vertex at
-    // rest on the light mesh laid on the outer (3 light vertices + weights per outer vertex), built again when the
-    // outer or the retopo changes
-    std::vector<int>   m_retopoMapIdx;
-    std::vector<float> m_retopoMapW;
-    std::string        m_retopoMapKey;
-    void buildRetopoMapping(const std::vector<float>& outerPos, const std::vector<int>& outerTris,
-                            const std::vector<int>& faces, const std::vector<int>& anchors,
-                            const std::vector<float>& weights, int backend);
     // Maps at the projection resolution of the last compute (see projectionMap)
     std::vector<float> m_projMaps[4];
 };

@@ -33,23 +33,6 @@ global proc AEtFatProjectPaintReplace(string $plug)
         + "fem_actions.paint_fat_project_map('relaxMap', '" + $node + "')\")") AEtFatProjectPaintRelax;
 }
 
-// Retopo buttons: the settings are read by fem -fatRetopo only (a new light topology resets the inner paints)
-global proc AEtFatProjectRetopoNew(string $plug)
-{
-    string $node = `plugNode $plug`;
-    rowLayout -numberOfColumns 2 -columnWidth2 150 150;
-        button -label "Apply Retopo" -command ("fem -fatRetopo \"" + $node + "\"") AEtFatProjectRetopoApply;
-        button -label "Remove Retopo" -command ("fem -fatRetopoRemove \"" + $node + "\"") AEtFatProjectRetopoRemove;
-    setParent ..;
-}
-
-global proc AEtFatProjectRetopoReplace(string $plug)
-{
-    string $node = `plugNode $plug`;
-    button -edit -command ("fem -fatRetopo \"" + $node + "\"") AEtFatProjectRetopoApply;
-    button -edit -command ("fem -fatRetopoRemove \"" + $node + "\"") AEtFatProjectRetopoRemove;
-}
-
 global proc AEtFatProjectTemplate(string $nodeName)
 {
     editorTemplate -beginScrollLayout;
@@ -85,31 +68,6 @@ global proc AEtFatProjectTemplate(string $nodeName)
             editorTemplate -callCustom "AEtFatProjectPaintNew" "AEtFatProjectPaintReplace" "depthMap";
         editorTemplate -endLayout;
 
-        // Sculpt (fem -fatExtract / -fatSculpt / -fatSculptRemove / -fatBake). replace: lerp(projection, sculpt,
-        // weight); offset: the sculpt corrections follow a change of targets or settings. Each retouch re-meshes the
-        // fat when the solver draw is visible: hide it or set sculptMode off while sculpting.
-        editorTemplate -beginLayout "Sculpt" -collapse 0;
-            editorTemplate -addControl "sculptMode";
-            editorTemplate -addControl "sculptWeight";
-            editorTemplate -addControl "sculptSmoothing";
-        editorTemplate -endLayout;
-
-        // Retopo (fem -fatRetopo / -fatRetopoRemove / -fatRetopoMirror): settings read by the command, the light
-        // topology stored on the node (retopoFaces / Anchors / Weights / Lifts)
-        editorTemplate -beginLayout "Retopo" -collapse 1;
-            editorTemplate -callCustom "AEtFatProjectRetopoNew" "AEtFatProjectRetopoReplace" "retopoRatio";
-            editorTemplate -addControl "retopoRatio";
-            editorTemplate -addControl "retopoMethod";
-            editorTemplate -addControl "retopoMinAngle";
-            editorTemplate -addControl "retopoSymmetry";
-            editorTemplate -addControl "retopoSymmetryCenter";
-            editorTemplate -addControl "retopoSymmetryTolerance";
-        editorTemplate -endLayout;
-        editorTemplate -suppress "retopoFaces";
-        editorTemplate -suppress "retopoAnchors";
-        editorTemplate -suppress "retopoWeights";
-        editorTemplate -suppress "retopoLifts";
-
         editorTemplate -beginLayout "Result" -collapse 1;
             editorTemplate -addControl "oMissCount";
             editorTemplate -addControl "oFlipCount";
@@ -123,9 +81,11 @@ global proc AEtFatProjectTemplate(string $nodeName)
         editorTemplate -suppress "offsetMap";
         editorTemplate -suppress "relaxMap";
         editorTemplate -suppress "oMesh";
-        editorTemplate -suppress "iSculpt";
-        editorTemplate -suppress "iSculptMatrix";
-        editorTemplate -suppress "sculptCapture";
+        editorTemplate -suppress "oProjected";
+        editorTemplate -suppress "oLiftLimit";
+        editorTemplate -suppress "iMapIdx";
+        editorTemplate -suppress "iMapWeights";
+        editorTemplate -suppress "iMapCount";
         editorTemplate -suppress "oHitTarget";
         editorTemplate -suppress "oHitKind";
         editorTemplate -suppress "oThickness";

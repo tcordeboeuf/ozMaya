@@ -279,6 +279,13 @@ def _scan_solver(xform, report, found, counters, rivets_done):
             found.append(Found("tFat", fat[0], ("tFat", scene.long_name(fat[1])), {"inner": mesh, "outer": fat[1]},
                                {"project": fat_project_of(mesh)}))
             body_refs["fat_outer"] = fat[1]
+            # its light inner: the tRetopo downstream of its tFatProject (the topology is stored when there is one)
+            project = fat_project_of(mesh)
+            lights = cmds.listConnections(project + ".oProjected", source=False, destination=True, type="tRetopo") if project else None
+            # the topology is stored when there is one, and the sculpt (acting on the light mesh) when one is connected
+            if lights and (cmds.getAttr(lights[0] + ".retopoFaces") or cmds.listConnections(lights[0] + ".iSculpt", source=True, destination=False)):
+                found.append(Found("tRetopo", lights[0], ("tRetopo", scene.long_name(fat[1]), "fat"),
+                                   {"source": fat[1], "target": mesh}, {"kind": "fat"}))
         found.append(Found(body_type, body, (body_type, long_mesh), dict(body_refs), dict(info)))
         for tets in by_type.get("tTets", [])[:1]:
             found.append(Found("tTets", tets, ("tTets", long_mesh), dict(body_refs), dict(info)))
@@ -404,7 +411,22 @@ def scan(solvers=None, report=None):
         if cmds.nodeType(solver) != "tSolverTransform":
             solver = scene.short(cmds.listRelatives(solver, parent=True, fullPath=True)[0])
         _scan_solver(solver, report, found, counters, rivets_done)
+    _scan_mesh_retopos(found)
     return found
+
+
+def _scan_mesh_retopos(found):
+    """tRetopo of a plain mesh (fem -retopo mesh): no solver, source = the mesh it reads, target = its light mesh."""
+    for node in cmds.ls(type="tRetopo") or []:
+        if cmds.listConnections(node + ".inMesh", source=True, destination=False, type="tFatProject"):
+            continue   # the light inner of a fat: found with its tFat
+        sources = cmds.listConnections(node + ".inMesh", source=True, destination=False, type="mesh") or []
+        lights = cmds.listConnections(node + ".outMesh", source=False, destination=True, type="mesh") or []
+        if not sources or not lights or not cmds.getAttr(node + ".retopoFaces"):
+            continue
+        source, light = scene.transform_of(sources[0]), scene.transform_of(lights[0])
+        found.append(Found("tRetopo", node, ("tRetopo", scene.long_name(source), "mesh"), {"source": source, "target": light},
+                           {"kind": "mesh"}))
 
 
 def scan_deformers(meshes, node_types, report=None):

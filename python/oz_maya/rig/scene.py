@@ -253,6 +253,16 @@ def _walk_chain(transform, shape_type):
         # a projected fat inner: the chain starts at its tFatProject, whose oMesh feeds the inner Orig (its input is
         # the outer rest), same rule as FemBuilder.cpp chainOriginShape
         fn = om.MFnDependencyNode(node)
+        if fn.typeName == "tRetopo":
+            # the light inner of a projected fat: its tFatProject (inMesh <- oProjected) is part of the chain, and the light mesh feeds
+            # the inner Orig
+            owner = long_name(transform)
+            project = fn.findPlug("inMesh", False).source().node()
+            for dest in fn.findPlug("outMesh", False).destinations():
+                if dest.node().hasFn(fn_type) and                         om.MDagPath.getAPathTo(dest.node()).fullPathName().startswith(owner + "|"):
+                    if om.MFnDependencyNode(project).typeName == "tFatProject":
+                        nodes.append((project, None))
+                    return nodes, dest.node()
         if fn.typeName == "tFatProject":
             owner = long_name(transform)
             for dest in fn.findPlug("oMesh", False).destinations():

@@ -6,6 +6,7 @@
 #include "FEMLog.h"
 #include "GeoData.h"
 #include "TFatProjectNode.h"
+#include "TRetopoNode.h"
 #include "TFatNode.h"
 #include "TTetsNode.h"
 #include "PartMapping.h"
@@ -24,6 +25,8 @@
 #include <maya/MPointArray.h>
 #include <maya/MMatrix.h>
 #include <cmath>
+#include <cstdio>
+#include <memory>
 #include "dll_loader/FEMGeomLoader.h"
 #include "dll_loader/OzGeomLoader.h"
 #include <maya/MFnPluginData.h>
@@ -106,6 +109,18 @@
 #define kFlagFatProjectInnerRemove "-fpr"
 #define kFlagFatProjectInnerRemoveLong "-fatProjectInnerRemove"
 #define kFlagFatRetopoMirrorLong "-fatRetopoMirror"
+#define kFlagFatRetopoNode   "-frn"
+#define kFlagFatRetopoNodeLong "-fatRetopoNode"
+#define kFlagRetopo          "-rto"
+#define kFlagRetopoLong      "-retopo"
+#define kFlagRetopoRemove    "-rtx"
+#define kFlagRetopoRemoveLong "-retopoRemove"
+#define kFlagRetopoMirror    "-rtq"
+#define kFlagRetopoMirrorLong "-retopoMirror"
+#define kFlagRetopoNode      "-rtn"
+#define kFlagRetopoNodeLong  "-retopoNode"
+#define kFlagPlainMesh       "-rpm"
+#define kFlagPlainMeshLong   "-plainMesh"
 #define kFlagFatInnerModel   "-fmd"
 #define kFlagFatInnerModelLong "-fatInnerModel"
 #define kFlagFatCreateInner  "-fci"
@@ -301,6 +316,12 @@ MSyntax FemCommand::newSyntax()
     syntax.addFlag(kFlagFatRetopo,     kFlagFatRetopoLong);
     syntax.addFlag(kFlagFatRetopoRemove, kFlagFatRetopoRemoveLong);
     syntax.addFlag(kFlagFatRetopoMirror, kFlagFatRetopoMirrorLong);
+    syntax.addFlag(kFlagFatRetopoNode, kFlagFatRetopoNodeLong);
+    syntax.addFlag(kFlagRetopo, kFlagRetopoLong);
+    syntax.addFlag(kFlagRetopoRemove, kFlagRetopoRemoveLong);
+    syntax.addFlag(kFlagRetopoMirror, kFlagRetopoMirrorLong);
+    syntax.addFlag(kFlagRetopoNode, kFlagRetopoNodeLong);
+    syntax.addFlag(kFlagPlainMesh, kFlagPlainMeshLong);
     syntax.addFlag(kFlagFatLock, kFlagFatLockLong);
     syntax.addFlag(kFlagFatUnlock, kFlagFatUnlockLong);
     syntax.addFlag(kFlagFatProjectInner, kFlagFatProjectInnerLong);
@@ -614,9 +635,15 @@ MStatus FemCommand::dispatch(const MArgDatabase& adb)
     if (adb.isFlagSet(kFlagFatSculpt))    return doFatSculpt(adb, 1);
     if (adb.isFlagSet(kFlagFatSculptRemove)) return doFatSculpt(adb, 2);
     if (adb.isFlagSet(kFlagFatBake))      return doFatSculpt(adb, 3);
-    if (adb.isFlagSet(kFlagFatRetopo))    return doFatRetopo(adb, 0);
-    if (adb.isFlagSet(kFlagFatRetopoRemove)) return doFatRetopo(adb, 1);
-    if (adb.isFlagSet(kFlagFatRetopoMirror)) return doFatRetopo(adb, 2);
+    if (adb.isFlagSet(kFlagRetopo))       return doRetopo(adb, 0, false);
+    if (adb.isFlagSet(kFlagRetopoRemove)) return doRetopo(adb, 1, false);
+    if (adb.isFlagSet(kFlagRetopoMirror)) return doRetopo(adb, 2, false);
+    if (adb.isFlagSet(kFlagRetopoNode))   return doRetopo(adb, 3, false);
+    // aliases of the retopo of a fat (scripts and menus of the time the retopo was a setting of tFatProject)
+    if (adb.isFlagSet(kFlagFatRetopo))    return doRetopo(adb, 0, true);
+    if (adb.isFlagSet(kFlagFatRetopoRemove)) return doRetopo(adb, 1, true);
+    if (adb.isFlagSet(kFlagFatRetopoMirror)) return doRetopo(adb, 2, true);
+    if (adb.isFlagSet(kFlagFatRetopoNode)) return doRetopo(adb, 3, true);
     if (adb.isFlagSet(kFlagFatLock) || adb.isFlagSet(kFlagFatUnlock))
     {
         // Lock / unlock of a tFatProject by the API, not undoable: the undo cmds of other fem commands use it, because the
@@ -1376,6 +1403,29 @@ MStatus FemCommand::doFatSculpt(const MArgDatabase& adb, int action)
         return MS::kInvalidParameter;
     }
 
+    // The sculpt acts on the light mesh of the tRetopo of the fat: a fat without one gets a tRetopo in passthrough (the sculpt then
+    // acts on the full projection)
+    if (action == 0 || action == 1)
+    {
+        MSelectionList fs;
+        MObject fpNode;
+        if (fs.add(fp) == MS::kSuccess && fs.getDependNode(0, fpNode) == MS::kSuccess
+            && MFnDependencyNode(fpNode).findPlug("iSource", false).isConnected())
+        {
+            MGlobal::displayError(MString("[fem] ") + flag + ": " + fp + " is projected from a modelled inner (no tRetopo to sculpt): "
+                                  "edit the model instead");
+            return MS::kInvalidParameter;
+        }
+        if (fem_builder::findRetopo(fp).length() == 0)
+        {
+            MString rt;
+            MStatus si = fem_builder::insertFatRetopo(*m_dgMod, fp, rt);
+            m_hasDgMod = true;
+            if (si != MS::kSuccess) return si;
+            MGlobal::displayInfo(MString("[fem] ") + flag + ": " + rt + " created in passthrough (the sculpt acts on the full projection)");
+        }
+    }
+
     MStatus s;
     if (action == 0)
     {
@@ -1542,11 +1592,11 @@ MStatus FemCommand::doFatCreateInner(const MArgDatabase& adb)
 }
 
 // -----------------------------------------------------------------------
-// -fatRetopo / -fatRetopoRemove fat (docs/theory/fat.rst): lighter inner of a projected fat, the border
-// of the outer kept. The light topology, anchors and lifts are stored on tFatProject (modifier: undoable).
+// -retopo / -retopoRemove / -retopoMirror / -retopoNode (docs/theory/fat.rst "Retopo"): lighter inner of a projected fat, or lighter
+// copy of any mesh, the border kept. The light topology, anchors and lifts are stored on the tRetopo (modifier: undoable).
 // -----------------------------------------------------------------------
 
-// Painted maps of a tFatProject rewritten for the inner topology (docs/theory/fat.rst): the maps
+// Painted maps of a tFatProject rewritten for the inner topology (the tRetopo of the fat) (docs/theory/fat.rst): the maps
 // of the last compute at the projection resolution, through the light anchors (retopo) or as they are. Unpainted maps
 // are left. Returns the number of maps written.
 // resetSize > 0: a painted map that cannot be carried (of another size, from an older topology) is reset to its neutral
@@ -1604,60 +1654,129 @@ static int carryFatMapsToInner(MDGModifier& mod, const MFnDependencyNode& fn, co
     return written;
 }
 
-// mode 0 -fatRetopo fat, 1 -fatRetopoRemove fat, 2 -fatRetopoMirror source destination: the retopo of the source
-// carried onto the mirrored destination outer (vertex map of the two outers at rest across the source's symmetry plane,
-// x = 0 when retopoSymmetry is off), faces reversed. Every mode carries the painted maps to the new inner topology.
-MStatus FemCommand::doFatRetopo(const MArgDatabase& adb, int mode)
+namespace
 {
-    static const char* kFlags[3] = {"-fatRetopo", "-fatRetopoRemove", "-fatRetopoMirror"};
-    const char* flag = kFlags[mode];
+    // setAttr of an int / double array by MEL (a tRetopo created in this command: its undo deletes the node)
+    MString arraySetCmd(const MString& plug, const MIntArray& v)
+    {
+        std::string out = std::string("setAttr \"") + plug.asChar() + "\" -type \"Int32Array\" " + std::to_string(v.length());
+        for (unsigned int i = 0; i < v.length(); ++i) out += " " + std::to_string(v[i]);
+        return MString((out + ";").c_str());
+    }
+    MString arraySetCmd(const MString& plug, const MDoubleArray& v)
+    {
+        std::string out = std::string("setAttr \"") + plug.asChar() + "\" -type \"doubleArray\" " + std::to_string(v.length());
+        char buf[40];
+        for (unsigned int i = 0; i < v.length(); ++i)
+        {
+            std::snprintf(buf, sizeof(buf), " %.17g", v[i]);
+            out += buf;
+        }
+        return MString((out + ";").c_str());
+    }
+}
+
+// mode 0 -retopo, 1 -retopoRemove, 2 -retopoMirror source destination, 3 -retopoNode. The object: a tRetopo, a projected fat
+// (tFatProject, tFat, outer or inner mesh: its tRetopo is created when it has none) or a plain mesh (a tRetopo and the light mesh
+// <mesh>_retopo are created). fatAlias: the -fatRetopo* flags, the object is always a fat. The topology is frozen: only this command
+// computes it, the tRetopo replays it (docs/theory/fat.rst "Retopo"). Mirror: the retopo of the source carried onto the mirrored
+// destination (vertex map of the two inputs at rest across the source's symmetry plane, x = 0 when its symmetry is off), faces
+// reversed. On a fat, the painted maps follow the inner to its new topology.
+MStatus FemCommand::doRetopo(const MArgDatabase& adb, int mode, bool fatAlias)
+{
+    static const char* kFlags[2][4] = {{"-retopo", "-retopoRemove", "-retopoMirror", "-retopoNode"},
+                                       {"-fatRetopo", "-fatRetopoRemove", "-fatRetopoMirror", "-fatRetopoNode"}};
+    const char* flag = kFlags[fatAlias ? 1 : 0][mode];
     const bool remove = mode == 1;
+    const bool plain = !fatAlias && adb.isFlagSet(kFlagPlainMesh);
     MStringArray objects;
     getObjects(adb, objects);
     if (objects.length() != (mode == 2 ? 2u : 1u))
     {
         MGlobal::displayError(MString("[fem] ") + flag + (mode == 2
-            ? ": give the source fat then the mirrored destination fat (tFatProject, outer or inner)"
-            : ": give the fat (tFatProject, outer or inner)"));
+            ? ": give the source then the mirrored destination (tRetopo, fat or mesh)"
+            : ": give the tRetopo, the projected fat (tFatProject, outer or inner mesh) or the mesh"));
         return MS::kInvalidParameter;
     }
-    auto resolve = [&](const MString& name, MObject& obj) {
-        const MString f = fem_builder::findFatProject(name);
-        MSelectionList s;
-        if (f.length() == 0 || s.add(f) != MS::kSuccess || s.getDependNode(0, obj) != MS::kSuccess)
+
+    // One object -> its tRetopo (created when `create`), and the tFatProject it serves ("" for a plain mesh)
+    struct Target { MString rt, fp, newMesh; bool melCreated = false; };
+    auto resolve = [&](const MString& name, bool create, Target& t) -> MStatus {
+        t = Target();
+        t.rt = fem_builder::findRetopo(name);
+        if (t.rt.length() > 0 && plain && fem_builder::retopoFatProject(t.rt).length() > 0) t.rt = MString();
+        if (t.rt.length() > 0)
+        {
+            t.fp = fem_builder::retopoFatProject(t.rt);
+            return MS::kSuccess;
+        }
+        if (!create)
+        {
+            MGlobal::displayError(MString("[fem] ") + flag + ": " + name + " has no tRetopo (fem -retopo first)");
+            return MS::kInvalidParameter;
+        }
+        t.fp = plain ? MString() : fem_builder::findFatProject(name);
+        if (fatAlias && t.fp.length() == 0)
         {
             MGlobal::displayError(MString("[fem] ") + flag + ": " + name + " is not a projected fat (no tFatProject)");
-            return MString();
+            return MS::kInvalidParameter;
         }
-        return f;
+        if (t.fp.length() > 0) return fem_builder::insertFatRetopo(*m_dgMod, t.fp, t.rt);
+        MStatus st = fem_builder::createMeshRetopo(m_undoCmds, name, t.rt, t.newMesh);
+        if (st == MS::kSuccess) t.melCreated = true;
+        return st;
     };
-    MObject fpObj, srcObj;
-    const MString fp = resolve(objects[mode == 2 ? 1 : 0], fpObj);
-    if (fp.length() == 0) return MS::kInvalidParameter;
-    const MString src = mode == 2 ? resolve(objects[0], srcObj) : MString();
-    if (mode == 2 && src.length() == 0) return MS::kInvalidParameter;
-    // an inner model feeding a simulated inner (fem -fatInnerModel): a new topology would break its paints
-    const MString femOrig = fem_builder::fatProjectFemInner(fp);
-    if (femOrig.length() > 0)
+    Target dst, src;
+    if (resolve(objects[mode == 2 ? 1 : 0], !remove, dst) != MS::kSuccess) return MS::kInvalidParameter;
+    if (mode == 2 && resolve(objects[0], false, src) != MS::kSuccess) return MS::kInvalidParameter;
+    m_hasDgMod = true;
+    if (mode == 3)
     {
-        MGlobal::displayError(MString("[fem] ") + flag + ": " + fp + " feeds an inner model that feeds the simulated "
-                              "inner (" + femOrig + "): its vertex count and order must stay. Retopo before the fat "
-                              "is created (Create Inner), or remove the fat first");
-        return MS::kInvalidParameter;
+        MGlobal::displayInfo(MString("[fem] ") + flag + ": " + dst.rt);
+        setResult(dst.rt);
+        return MS::kSuccess;
     }
-    MFnDependencyNode fn(fpObj);
-    auto* node = dynamic_cast<TFatProjectNode*>(fn.userNode());
-    if (!node) return MS::kFailure;
-    auto innerCount = [&]() {
-        MObject mesh = fn.findPlug("oMesh", false).asMObject();
-        return mesh.isNull() ? 0 : MFnMesh(mesh).numVertices();
+
+    // an inner model feeding a simulated inner (fem -fatInnerModel): a new topology would break its paints
+    if (dst.fp.length() > 0)
+    {
+        const MString femOrig = fem_builder::fatProjectFemInner(dst.fp);
+        if (femOrig.length() > 0)
+        {
+            MGlobal::displayError(MString("[fem] ") + flag + ": " + dst.fp + " feeds an inner model that feeds the simulated "
+                                  "inner (" + femOrig + "): its vertex count and order must stay. Retopo before the fat "
+                                  "is created (Create Inner), or remove the fat first");
+            return MS::kInvalidParameter;
+        }
+    }
+    auto nodeOf = [](const MString& name, MObject& obj) {
+        MSelectionList sl;
+        return sl.add(name) == MS::kSuccess && sl.getDependNode(0, obj) == MS::kSuccess;
     };
-    const int before = innerCount();   // also brings the maps of the last compute up to date
-    const auto* rtApi = oz_geom_loader::retopo((OzBackend)fn.findPlug(TFatProjectNode::aComputeBackend, false).asShort());
+    MObject rtObj, fpObj;
+    if (!nodeOf(dst.rt, rtObj)) return MS::kFailure;
+    MFnDependencyNode fnRt(rtObj);
+    auto* node = dynamic_cast<TRetopoNode*>(fnRt.userNode());
+    if (!node) return MS::kFailure;
+    std::unique_ptr<MFnDependencyNode> fnFp;
+    TFatProjectNode* fatNode = nullptr;
+    if (dst.fp.length() > 0 && nodeOf(dst.fp, fpObj))
+    {
+        fnFp.reset(new MFnDependencyNode(fpObj));
+        fatNode = dynamic_cast<TFatProjectNode*>(fnFp->userNode());
+    }
+    auto lightCount = [&]() {
+        MObject mesh = fnRt.findPlug("outMesh", false).asMObject();
+        return mesh.isNull() || !mesh.hasFn(MFn::kMesh) ? 0 : MFnMesh(mesh).numVertices();
+    };
+    // also brings the maps of the last compute of the fat up to date
+    if (fnFp) fnFp->findPlug("oMesh", false).asMObject();
+    const int before = lightCount();
+    const auto* rtApi = oz_geom_loader::retopo((OzBackend)fnRt.findPlug("computeBackend", false).asShort());
 
     // The inner is a part of the sim mesh of its fat: its old state is kept to carry the maps of the sim mesh stack
     MString outerXformUnused, innerXform;
-    fem_builder::fatProjectMeshesPublic(fp, outerXformUnused, innerXform);
+    if (fnFp) fem_builder::fatProjectMeshesPublic(dst.fp, outerXformUnused, innerXform);
     const fem_builder::PartSnapshot partSnap = innerXform.length() > 0 ? fem_builder::snapshotPartOfSource(innerXform)
                                                                        : fem_builder::PartSnapshot();
 
@@ -1665,13 +1784,15 @@ MStatus FemCommand::doFatRetopo(const MArgDatabase& adb, int mode)
     std::string report;
     if (mode == 2)
     {
+        MObject srcObj;
+        if (!nodeOf(src.rt, srcObj)) return MS::kFailure;
         MFnDependencyNode fnSrc(srcObj);
-        auto* srcNode = dynamic_cast<TFatProjectNode*>(fnSrc.userNode());
+        auto* srcNode = dynamic_cast<TRetopoNode*>(fnSrc.userNode());
         std::vector<float> srcPos, dstPos;
-        const auto* rt = oz_geom_loader::retopo((OzBackend)fn.findPlug(TFatProjectNode::aComputeBackend, false).asShort());
-        if (!srcNode || !rt || !srcNode->outerRestPositions(srcPos) || !node->outerRestPositions(dstPos))
+        const auto* rt = oz_geom_loader::retopo((OzBackend)fnRt.findPlug("computeBackend", false).asShort());
+        if (!srcNode || !rt || !srcNode->restPositions(srcPos) || !node->restPositions(dstPos))
         {
-            MGlobal::displayError(MString("[fem] -fatRetopoMirror: no outer at rest (or OzRetopo.dll missing)"));
+            MGlobal::displayError(MString("[fem] -retopoMirror: no input at rest (or OzRetopo.dll missing)"));
             return MS::kFailure;
         }
         auto ints = [&](const MObject& attr) {
@@ -1682,22 +1803,21 @@ MStatus FemCommand::doFatRetopo(const MArgDatabase& adb, int mode)
             MObject o = fnSrc.findPlug(attr, false).asMObject();
             return o.isNull() ? MDoubleArray() : MFnDoubleArrayData(o).array();
         };
-        MIntArray f = ints(TFatProjectNode::aRetopoFaces), a = ints(TFatProjectNode::aRetopoAnchors);
-        MDoubleArray w = doubles(TFatProjectNode::aRetopoWeights), l = doubles(TFatProjectNode::aRetopoLifts);
+        MIntArray f = ints(TRetopoNode::aFaces), a = ints(TRetopoNode::aAnchors);
+        MDoubleArray w = doubles(TRetopoNode::aWeights), l = doubles(TRetopoNode::aLifts);
         if (f.length() == 0 || a.length() == 0)
         {
-            MGlobal::displayError(MString("[fem] -fatRetopoMirror: ") + src + " has no retopo (fem -fatRetopo first)");
+            MGlobal::displayError(MString("[fem] -retopoMirror: ") + src.rt + " has no retopo (fem -retopo first)");
             return MS::kFailure;
         }
         // mirror plane: the source's explicit symmetry axis (x / y / z) and center, else x = 0 (off / auto)
-        const int axisAttr = fnSrc.findPlug(TFatProjectNode::aRetopoSymmetry, false).asShort();
+        const int axisAttr = fnSrc.findPlug(TRetopoNode::aSymmetry, false).asShort();
         const bool explicitAxis = axisAttr >= 1 && axisAttr <= 3;
         const int axis = explicitAxis ? axisAttr - 1 : 0;
-        const float center = explicitAxis ? (float)fnSrc.findPlug(TFatProjectNode::aRetopoSymmetryCenter, false).asDouble() : 0.f;
+        const float center = explicitAxis ? (float)fnSrc.findPlug(TRetopoNode::aSymmetryCenter, false).asDouble() : 0.f;
         std::vector<int> map(srcPos.size() / 3, -1);
         rt->mirror_vertex_map(srcPos.data(), (int)map.size(), dstPos.data(), (int)dstPos.size() / 3, axis, center,
-                              (float)fnSrc.findPlug(TFatProjectNode::aRetopoSymmetryTolerance, false).asDouble(),
-                              map.data());
+                              (float)fnSrc.findPlug(TRetopoNode::aSymmetryTolerance, false).asDouble(), map.data());
         int missing = 0;
         for (unsigned int i = 0; i < a.length(); ++i)
         {
@@ -1707,9 +1827,10 @@ MStatus FemCommand::doFatRetopo(const MArgDatabase& adb, int mode)
         }
         if (missing > 0)
         {
-            MGlobal::displayError(MString("[fem] -fatRetopoMirror: ") + missing + " anchors of " + src
-                                  + " have no mirror vertex on the outer of " + fp + " across " + MString(std::string(1, "xyz"[axis]).c_str())
-                                  + " = " + center + " (raise retopoSymmetryTolerance, or the outers are not mirrors)");
+            MGlobal::displayError(MString("[fem] -retopoMirror: ") + missing + " anchors of " + src.rt
+                                  + " have no mirror vertex on the input of " + dst.rt + " across "
+                                  + MString(std::string(1, "xyz"[axis]).c_str()) + " = " + center
+                                  + " (raise retopoSymmetryTolerance, or the inputs are not mirrors)");
             return MS::kFailure;
         }
         for (unsigned int t = 0; t + 2 < f.length(); t += 3) std::swap(f[t + 1], f[t + 2]);   // mirror: orientation
@@ -1719,7 +1840,7 @@ MStatus FemCommand::doFatRetopo(const MArgDatabase& adb, int mode)
         anchors = fi.create(a);
         weights = fd.create(w);
         lifts = fd.create(l);
-        report = std::string("mirrored from ") + src.asChar() + " (" + std::to_string(a.length() / 3) + " vertices)";
+        report = std::string("mirrored from ") + src.rt.asChar() + " (" + std::to_string(a.length() / 3) + " vertices)";
     }
     else if (remove)
     {
@@ -1732,53 +1853,66 @@ MStatus FemCommand::doFatRetopo(const MArgDatabase& adb, int mode)
     }
     else if (node->buildRetopo(faces, anchors, weights, lifts, report) != MS::kSuccess)
     {
-        MGlobal::displayError(MString("[fem] -fatRetopo: ") + fp + ": " + report.c_str());
+        MGlobal::displayError(MString("[fem] ") + flag + ": " + dst.rt + ": " + report.c_str());
         return MS::kFailure;
     }
-    // A mesh shape fed by oMesh keeps its old faces when only the incoming topology changes (561 points on 1680 old
-    // faces, then a crash downstream): oMesh is reconnected around the change. The undo runs the steps backwards, so
+
+    // A mesh shape fed by the light mesh keeps its old faces when only the incoming topology changes (561 points on 1680 old
+    // faces, then a crash downstream): every consumer is reconnected around the change. The undo runs the steps backwards, so
     // the values are restored before the reconnection as well.
-    MPlug outMesh = fn.findPlug("oMesh", false);
+    MPlug outMesh = fnRt.findPlug("outMesh", false);
     MPlugArray dests;
     outMesh.connectedTo(dests, false, true);
-    for (unsigned int i = 0; i < dests.length(); ++i) m_dgMod->disconnect(outMesh, dests[i]);
-    // same for the head of the inner stack (outputGeometry[0])
-    MPlug outGeo = fn.findPlug("outputGeometry", false).elementByLogicalIndex(0);
-    MPlugArray geoDests;
-    outGeo.connectedTo(geoDests, false, true);
-    for (unsigned int i = 0; i < geoDests.length(); ++i) m_dgMod->disconnect(outGeo, geoDests[i]);
-    m_dgMod->newPlugValue(fn.findPlug(TFatProjectNode::aRetopoFaces, false), faces);
-    m_dgMod->newPlugValue(fn.findPlug(TFatProjectNode::aRetopoAnchors, false), anchors);
-    m_dgMod->newPlugValue(fn.findPlug(TFatProjectNode::aRetopoWeights, false), weights);
-    m_dgMod->newPlugValue(fn.findPlug(TFatProjectNode::aRetopoLifts, false), lifts);
-    // the painted maps follow the inner to its new topology
-    const int carried = carryFatMapsToInner(*m_dgMod, fn, node, MFnIntArrayData(anchors).array(),
-                                            MFnDoubleArrayData(weights).array(), rtApi);
-    for (unsigned int i = 0; i < dests.length(); ++i) m_dgMod->connect(outMesh, dests[i]);
-    for (unsigned int i = 0; i < geoDests.length(); ++i) m_dgMod->connect(outGeo, geoDests[i]);
-    MStatus s = m_dgMod->doIt();
-    if (s != MS::kSuccess) return s;
-    m_hasDgMod = true;
+    int carried = 0;
+    if (dst.melCreated)
+    {
+        // a tRetopo created by this command: its undo deletes it, nothing to restore
+        for (unsigned int i = 0; i < dests.length(); ++i) MGlobal::executeCommand(MString("disconnectAttr \"") + outMesh.name() + "\" \"" + dests[i].name() + "\";");
+        MGlobal::executeCommand(arraySetCmd(fnRt.name() + ".retopoFaces", MFnIntArrayData(faces).array()));
+        MGlobal::executeCommand(arraySetCmd(fnRt.name() + ".retopoAnchors", MFnIntArrayData(anchors).array()));
+        MGlobal::executeCommand(arraySetCmd(fnRt.name() + ".retopoWeights", MFnDoubleArrayData(weights).array()));
+        MGlobal::executeCommand(arraySetCmd(fnRt.name() + ".retopoLifts", MFnDoubleArrayData(lifts).array()));
+        for (unsigned int i = 0; i < dests.length(); ++i) MGlobal::executeCommand(MString("connectAttr \"") + outMesh.name() + "\" \"" + dests[i].name() + "\";");
+        m_hasDgMod = false;
+    }
+    else
+    {
+        for (unsigned int i = 0; i < dests.length(); ++i) m_dgMod->disconnect(outMesh, dests[i]);
+        m_dgMod->newPlugValue(fnRt.findPlug(TRetopoNode::aFaces, false), faces);
+        m_dgMod->newPlugValue(fnRt.findPlug(TRetopoNode::aAnchors, false), anchors);
+        m_dgMod->newPlugValue(fnRt.findPlug(TRetopoNode::aWeights, false), weights);
+        m_dgMod->newPlugValue(fnRt.findPlug(TRetopoNode::aLifts, false), lifts);
+        // the painted maps of the fat follow the inner to its new topology
+        if (fnFp && fatNode)
+            carried = carryFatMapsToInner(*m_dgMod, *fnFp, fatNode, MFnIntArrayData(anchors).array(),
+                                          MFnDoubleArrayData(weights).array(), rtApi);
+        for (unsigned int i = 0; i < dests.length(); ++i) m_dgMod->connect(outMesh, dests[i]);
+        MStatus s = m_dgMod->doIt();
+        if (s != MS::kSuccess) return s;
+        m_hasDgMod = true;
+    }
 
-    const int after = innerCount();
+    const int after = lightCount();
     // The tPart of the fat takes the new inner and the maps of the sim mesh follow (undone before the modifier, redone after)
     if (partSnap.tpart.length() > 0 && after != partSnap.count)
         fem_builder::remapPartMaps(partSnap, after, m_undoCmds);
-    if (!remove) MGlobal::displayInfo(MString("[fem] -fatRetopo ") + fp + ": " + report.c_str());
+    if (!remove) MGlobal::displayInfo(MString("[fem] ") + flag + " " + dst.rt + ": " + report.c_str());
+    if (dst.newMesh.length() > 0) MGlobal::displayInfo(MString("[fem] light mesh: ") + dst.newMesh);
     if (carried > 0)
-        MGlobal::displayInfo(MString("[fem] ") + flag + " " + fp + ": " + carried + " painted map(s) carried to the "
+        MGlobal::displayInfo(MString("[fem] ") + flag + " " + dst.rt + ": " + carried + " painted map(s) carried to the "
                              + after + " inner vertices");
-    FEM_LOG(std::string("[fem] ") + flag + " " + fp.asChar() + ": " + (remove ? std::string("removed") : report));
-    if (before != after)
+    FEM_LOG(std::string("[fem] ") + flag + " " + dst.rt.asChar() + ": " + (remove ? std::string("cleared") : report));
+    if (before != after && fnFp)
     {
         // the maps of the sim mesh follow by closest vertex when the inner is simulated; the rest is on the user
         MString msg = MString("[fem] ") + flag + ": the inner went from " + before + " to " + after
                     + (partSnap.tpart.length() > 0 ? " vertices: the maps of the sim mesh were carried by closest vertex"
                                                    : " vertices: repaint (or transfer) the inner maps (attachments, materials)");
-        if (fn.findPlug("iSculpt", false).isConnected()) msg += ", extract the sculpt again (fem -fatExtract)";
+        if (fnRt.findPlug("iSculpt", false).isConnected()) msg += ", the sculpt no longer matches the light mesh and is ignored: extract the light mesh and sculpt again";
         MGlobal::displayWarning(msg + ". Cuts given with inner edges must be selected again on the new inner.");
     }
-    setResult(after);
+    if (dst.newMesh.length() > 0) setResult(dst.newMesh);
+    else setResult(after);
     return MS::kSuccess;
 }
 
@@ -3793,13 +3927,16 @@ MStatus FemCommand::doHelp()
         "//   fem -fatTarget fat t...          Add targets to a projected fat (-fatTargetRemove to remove).\n"
         "//   fem -fatTargetPrune fat [-minHits 1]  Remove the targets reached by fewer projected vertices.\n"
         "//   fem -fatInner fat [mesh]         Relink the inner of a fat that lost it (-fatOuter: the outer).\n"
-        "//   fem -fatExtract fat              Copy the projected inner to <outer>_fatInnerSculpt to sculpt it.\n"
-        "//   fem -fatSculpt fat mesh          Connect a sculpted inner (live; tFatProject.sculptMode replace / offset).\n"
+        "//   fem -fatExtract fat              Copy the light mesh (tRetopo output) to <outer>_fatInnerSculpt to sculpt it.\n"
+        "//   fem -fatSculpt fat mesh          Connect a sculpted light mesh (live; tRetopo.sculptMode replace / offset).\n"
         "//   fem -fatSculptRemove fat         Disconnect the sculpt (the mesh stays).\n"
         "//   fem -fatBake fat                 Keep the current inner, delete tFatProject.\n"
-        "//   fem -fatRetopo fat               Lighter inner (tFatProject.retopoRatio / retopoMethod), border kept.\n"
-        "//   fem -fatRetopoRemove fat         Inner back to the outer topology.\n"
-        "//   fem -fatRetopoMirror src dst     Retopo of src carried onto the mirrored fat dst.\n"
+        "//   fem -retopo obj                  Lighter mesh (tRetopo.retopoRatio / retopoMethod), border kept: obj = a tRetopo, a\n"
+        "//                                    projected fat (its inner) or a mesh (<mesh>_retopo; -plainMesh for the outer of a fat).\n"
+        "//   fem -retopoRemove obj            Back to the topology of the input (the tRetopo stays, empty).\n"
+        "//   fem -retopoMirror src dst        Retopo of src carried onto the mirrored dst.\n"
+        "//   fem -retopoNode obj              The tRetopo of obj without computing it.\n"
+        "//   fem -fatRetopo / -fatRetopoRemove / -fatRetopoMirror / -fatRetopoNode   The same on the tRetopo of a fat.\n"
         "//   fem -fatProjectInner fat t1 ...  Modelled inner recaled on the targets (topology and paints kept).\n"
         "//   fem -fatProjectInnerRemove fat   Modelled inner geometry back, tFatProject deleted.\n"
         "//   fem -fatInnerModel fat           Inner out of the simulation: <inner>_model (tFatProject as history) feeds\n"

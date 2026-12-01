@@ -1,0 +1,62 @@
+// Attribute Editor of tRetopo: the light copy of a mesh, topology frozen (fem -retopo computes it, the node replays it).
+global proc AEtRetopoButtonsNew(string $plug)
+{
+    string $node = `plugNode $plug`;
+    rowLayout -numberOfColumns 2 -columnWidth2 150 150;
+        button -label "Compute Retopo" -command ("fem -retopo \"" + $node + "\"") AEtRetopoCompute;
+        button -label "Clear Retopo" -command ("fem -retopoRemove \"" + $node + "\"") AEtRetopoClear;
+    setParent ..;
+}
+
+global proc AEtRetopoButtonsReplace(string $plug)
+{
+    string $node = `plugNode $plug`;
+    button -edit -command ("fem -retopo \"" + $node + "\"") AEtRetopoCompute;
+    button -edit -command ("fem -retopoRemove \"" + $node + "\"") AEtRetopoClear;
+}
+
+global proc AEtRetopoTemplate(string $nodeName)
+{
+    editorTemplate -beginScrollLayout;
+        // the settings are read by fem -retopo only (a new light topology resets the paints of the light mesh)
+        editorTemplate -beginLayout "Retopo" -collapse 0;
+            editorTemplate -callCustom "AEtRetopoButtonsNew" "AEtRetopoButtonsReplace" "retopoRatio";
+            editorTemplate -addControl "retopoRatio";
+            editorTemplate -addControl "retopoMethod";
+            editorTemplate -addControl "retopoMinAngle";
+            editorTemplate -addControl "retopoSymmetry";
+            editorTemplate -addControl "retopoSymmetryCenter";
+            editorTemplate -addControl "retopoSymmetryTolerance";
+            editorTemplate -addControl "reverseNormals";
+            editorTemplate -addControl "computeBackend";
+        editorTemplate -endLayout;
+        // Sculpt (fem -fatExtract / -fatSculpt / -fatSculptRemove): a mesh of the light topology applied after the retopo. replace:
+        // lerp(light mesh, sculpt, weight); offset: the sculpt corrections follow a change of the input or of the settings. Each
+        // retouch re-meshes the fat when the solver draw is visible: hide it or set sculptMode off while sculpting.
+        editorTemplate -beginLayout "Sculpt" -collapse 0;
+            editorTemplate -addControl "sculptMode";
+            editorTemplate -addControl "sculptWeight";
+            editorTemplate -addControl "sculptSmoothing";
+        editorTemplate -endLayout;
+        editorTemplate -suppress "iSculpt";
+        editorTemplate -suppress "iSculptMatrix";
+        editorTemplate -suppress "sculptCapture";
+        editorTemplate -suppress "retopoFaces";
+        editorTemplate -suppress "retopoAnchors";
+        editorTemplate -suppress "retopoWeights";
+        editorTemplate -suppress "retopoLifts";
+        editorTemplate -suppress "featureEdges";
+        editorTemplate -suppress "inMesh";
+        editorTemplate -suppress "inMatrix";
+        editorTemplate -suppress "inRest";
+        editorTemplate -suppress "restMatrix";
+        editorTemplate -suppress "inLiftLimit";
+        editorTemplate -suppress "inHitKind";
+        editorTemplate -suppress "outMesh";
+        editorTemplate -suppress "oMapIdx";
+        editorTemplate -suppress "oMapWeights";
+        editorTemplate -suppress "oMapCount";
+        AEdependNodeTemplate $nodeName;
+        editorTemplate -addExtraControls;
+    editorTemplate -endScrollLayout;
+}

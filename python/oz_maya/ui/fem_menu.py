@@ -239,9 +239,9 @@ def _build_tools_menu(menu):
           "Remove the targets of the selected projected fat that no vertex is projected on (fem -fatTargetPrune)",
           project, "fatTargetPrune.png")
     _item("Extract Inner", fem_actions.extract_fat_sculpt,
-          "Copy the projected inner of the selected fat to <outer>_fatInnerSculpt, to sculpt it", project, "fatExtract.png")
+          "Copy the light mesh (tRetopo output) of the selected fat to <outer>_fatInnerSculpt, to sculpt it", project, "fatExtract.png")
     _item("Connect Sculpt", fem_actions.connect_fat_sculpt,
-          "Select a projected fat then the sculpted inner: connect it live (tFatProject.sculptMode replace / offset)",
+          "Select a projected fat then the sculpted inner: connect it live (tRetopo.sculptMode replace / offset)",
           project, "fatSculpt.png")
     _item("Remove Sculpt", fem_actions.remove_fat_sculpt,
           "Disconnect the sculpt of the selected projected fat (the sculpt mesh stays)", project, "fatSculptRemove.png")
@@ -253,7 +253,7 @@ def _build_tools_menu(menu):
           "history and feeds the simulated inner. Model / mirror / Delete History on the _model only, never on the "
           "simulated inner (its FEM deformers would go)", project, "fatExtract.png")
     _item("Retopo Inner", fem_actions.retopo_fat_project,
-          "Lighter inner of the selected projected fat, border kept (tFatProject.retopoRatio / retopoMethod / "
+          "Lighter inner of the selected projected fat, border kept (tRetopo.retopoRatio / retopoMethod / "
           "retopoSymmetry; fem -fatRetopo)", project)
     _item("Remove Retopo", lambda: fem_actions.retopo_fat_project(remove=True),
           "Inner of the selected projected fat back to the outer topology (fem -fatRetopoRemove)", project)
