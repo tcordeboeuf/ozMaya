@@ -40,7 +40,6 @@ class Action(object):
         self.icon = icon
         self.tip = tip
         self.menu = list(menu)
-        self.choices = self.menu
         self.enabled = enabled
 
 

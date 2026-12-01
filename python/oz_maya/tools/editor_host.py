@@ -56,7 +56,7 @@ MAIN_SET = "mainSet"
 MAIN_PREFIX = "main|"
 COLLISION_KEYWORDS = ("@all", "@self", "@parent", "@tissues", "@bones", "@cloths")
 
-_STATE = {"index": None, "dirty": True, "followed": None, "nodes": {}, "painting": None, "seen": None}
+_STATE = {"index": None, "dirty": True, "nodes": {}, "painting": None, "seen": None, "records_seen": None}
 # node types with a draw of their own (the row shows it); a body, a set or a line of action shows what it holds; the others (a
 # material layer, a collision map, a rest shape, an override, a probe) have none: the row shows nothing but its painted points
 OWN_DRAW = ("tAttachment", "tTets", "tFiber", "tBone", "tRivetToBone", "tTissue", "tCloth", "tFat", "tSet", "tLineOfAction")
@@ -366,8 +366,7 @@ def tets_parts(tets, key):
 
 
 def pair_of(found):
-    mode = int(cmds.getAttr(found.node + ".attachmentMode")) if cmds.objExists(found.node) else 0
-    return model.Pair(scene.short(found.node), found.refs["source"], found.refs["target"], mode)
+    return model.Pair(scene.short(found.node), found.refs["source"], found.refs["target"])
 
 
 def node_entry(found, group, body, body_kind, shared=(), pairs=(), parent=""):
@@ -712,12 +711,12 @@ def remove_callbacks():
 
 
 def drop_node_callbacks():
-    for callback, handle in _CALLBACKS["nodes"].values():
-        remove_node_callback(callback, handle)
+    for callback, _handle in _CALLBACKS["nodes"].values():
+        remove_node_callback(callback)
     _CALLBACKS["nodes"] = {}
 
 
-def remove_node_callback(callback, handle):
+def remove_node_callback(callback):
     """Removes the callback of a node. A node deleted since may be gone with its callback (RuntimeError), or only dead in the
     undo queue (isValid, not isAlive) where the callback is still registered and must be removed."""
     try:
@@ -733,7 +732,7 @@ def watch_nodes(nodes):
     wanted = set(scene.long_name(n) for n in nodes if n and cmds.objExists(n))
     for name in list(_CALLBACKS["nodes"]):
         if name not in wanted or not _CALLBACKS["nodes"][name][1].isAlive():
-            remove_node_callback(*_CALLBACKS["nodes"].pop(name))
+            remove_node_callback(_CALLBACKS["nodes"].pop(name)[0])
     for name in wanted:
         if name not in _CALLBACKS["nodes"]:
             selection_list = om.MSelectionList()
@@ -747,7 +746,6 @@ def watch_nodes(nodes):
 # --------------------------------------------------------------------------------------------------------------------
 
 class MayaHost(model.Host):
-    name = "Maya"
     isolate_enabled = False         # a Maya node takes one body or one pair
     shared_highlight = False
 
@@ -776,7 +774,6 @@ class MayaHost(model.Host):
         for name in reversed(selection()):
             body = body_of_object(name)
             if body:
-                _STATE["followed"] = body
                 return body
         return None
 
@@ -790,19 +787,12 @@ class MayaHost(model.Host):
             raise RuntimeError("%s is driven by a connection: edit its driver" % field.key)
         set_value(field.key, field.kind, value)
 
-    def isolate(self, entry, body, pair=None):
-        raise RuntimeError("Oz Editor: a Maya node configures one body or one pair, there is nothing to isolate")
-
     def show(self, entry):
         nodes = [f.node for f in found_of_entry(entry)] if not entry.key.startswith(MAIN_PREFIX) else []
         if not nodes and cmds.objExists(entry.key):
             nodes = [entry.key]
         if nodes:
             cmds.select(nodes, replace=True, noExpand=True)
-
-    def paint(self, entry):
-        if entry.maps:
-            self.paint_map(entry, entry.maps[0])
 
     def paint_map(self, entry, map_item):
         from . import fem_actions
@@ -855,11 +845,14 @@ class MayaHost(model.Host):
             return
         set_draw("mapHighlight", ";".join(s for s in (map_spec(m) for m in maps or []) if s))
 
-    def select_records(self, names):
-        self.show_in_draw(None, names)
-
     def selected_records(self):
-        return [scene.short(n) for n in cmds.ls(selection=True, type="tAttachment") or []]
+        """The tAttachment nodes selected in Maya, reported once: the editor does not set the selection of Maya, so an attachment that
+        stays selected must not take back the row the artist chose in the editor at each refresh."""
+        current = [scene.short(n) for n in cmds.ls(selection=True, type="tAttachment") or []]
+        if current == _STATE["records_seen"]:
+            return []
+        _STATE["records_seen"] = current
+        return current
 
     def actions(self, entry, pair):
         from . import editor_actions
