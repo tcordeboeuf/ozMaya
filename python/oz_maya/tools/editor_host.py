@@ -107,8 +107,10 @@ class Index(object):
                 self.bodies[body] = BODY_TYPES[found.type]
                 self.body_node.setdefault(body, found.node)
                 self.solver_of[body] = found.solver
-                for mesh in [body] + list(found.refs.get("parts") or []):
-                    self.mesh_body.setdefault(scene.long_name(mesh) or mesh, body)
+                # a combined body (fat, -parts) is shown from any of its sources and from its sim mesh (<outer>_fatSim)
+                for mesh in [body] + list(found.refs.get("parts") or []) + [found.refs.get("fat_outer"), found.info.get("sim")]:
+                    if mesh:
+                        self.mesh_body.setdefault(scene.long_name(mesh) or mesh, body)
         for found in self.found:
             if found.type == "tFat":
                 # the body of a fat in a set is its tFat
@@ -393,11 +395,30 @@ def node_entry(found, group, body, body_kind, shared=(), pairs=(), parent=""):
                        sections, list(pairs), False, "out_%s.png" % found.type, map_items(found, body), parent)
 
 
+def fat_modelling(project):
+    """The nodes that build the inner of a fat, in their order: its tFatProject, then the tRetopo of its light inner."""
+    if not project or not cmds.objExists(project):
+        return []
+    retopos = cmds.listConnections(project + ".oProjected", source=False, destination=True, type="tRetopo") or []
+    return [project] + list(dict.fromkeys(retopos))
+
+
+def fat_rows(entries, fat_entries, add, body, kind):
+    """The tFat of the body hangs under its tTissue (the tissue declares the fat: fem -fat), and the tFatProject / tRetopo that build
+    its inner hang under the tFat."""
+    tissue = next((e.key for e in entries if e.group == "body" and e.records and e.records[0][0] in ("tTissue", "tCloth")), "")
+    for found, entry in fat_entries:
+        entry.parent = tissue
+        for node in fat_modelling(found.info.get("project")):
+            part = Part(cmds.nodeType(node), node)
+            add(part, node_entry(part, "body", body, kind, parent=entry.key))
+
+
 def body_entries(body):
     ix = index()
     kind = ix.bodies.get(body)
     sets = [s for s in ix.sets() if body in s.refs.get("members", [])]
-    entries, nodes = [], {}
+    entries, nodes, fats = [], {}, []
 
     def add(found, entry):
         nodes[entry.key] = [found]
@@ -413,6 +434,9 @@ def body_entries(body):
         if found.type == "tTets":
             for part, child in tets_parts(found.node, entry.key):
                 add(part, child)
+        elif found.type == "tFat":
+            fats.append((found, entry))
+    fat_rows(entries, fats, add, body, kind)
     # a line of action of a fiber of the body > its curves > their rivets
     for loa in ix.loas_of(body):
         entry = node_entry(loa, "fibers", body, kind)
@@ -641,6 +665,8 @@ def body_of_object(name):
     long_ = scene.long_name(name)
     if long_ in ix.mesh_body:
         return ix.mesh_body[long_]
+    if fem_reader.body_key(long_) != long_:
+        return owner_body(long_)
     found = ix.node_found.get(long_)
     if found is None and cmds.objectType(name, isAType="transform"):
         for shape in cmds.listRelatives(name, shapes=True, fullPath=True) or []:
@@ -652,6 +678,24 @@ def body_of_object(name):
         return source if ix.bodies.get(source) != "bone" else found.refs["target"]
     bodies = [b for b in ix.names[id(found)] if b in ix.bodies]
     return bodies[0] if bodies else None
+
+
+def owner_body(name):
+    """The body the editor shows for a mesh: the body itself, or the combined body (fat, fem -tissue -parts) it is a source or the sim
+    mesh of (the outer of a fat shows its body). None when the mesh belongs to no body."""
+    ix = index()
+    if name in ix.bodies:
+        return name
+    name = name.split(".", 1)[0]
+    if not cmds.objExists(name):
+        return None
+    if cmds.objectType(name, isAType="shape"):
+        name = (cmds.listRelatives(name, parent=True, fullPath=True) or [name])[0]
+    long_ = scene.long_name(name)
+    if long_ in ix.mesh_body:
+        return ix.mesh_body[long_]
+    key = fem_reader.body_key(long_)
+    return key if key in ix.bodies else ix.mesh_body.get(scene.long_name(key))
 
 
 def notify(*_args):
@@ -790,8 +834,11 @@ class MayaHost(model.Host):
                 return body
         return None
 
+    def owner_of(self, body):
+        return owner_body(body) or body
+
     def entries(self, body):
-        found = body_entries(body)
+        found = body_entries(owner_body(body) or body)
         watch_nodes([edit_node(f) for items in _STATE["nodes"].values() for f in items if not isinstance(f, Part) or f.type != "curve"])
         return found
 
