@@ -26,12 +26,19 @@ inline void onAboutToDelete(MObject& node, MDGModifier& modifier, void*)
     in.connectedTo(src, true, false);
     out.connectedTo(dst, false, true);
     if (src.length() == 0 || src[0].node() == node) return;
+    // The disconnects are applied before the connects: a disconnect and a connect of the same destination queued together
+    // in the delete's modifier make the whole delete fail (sofaSolverShape.iGeo[k], tAttachment.iGeo2...).
+    MPlugArray consumers;
     for (unsigned int i = 0; i < dst.length(); ++i)
     {
         if (dst[i].node() == node) continue;
         modifier.disconnect(out, dst[i]);
-        modifier.connect(src[0], dst[i]);
+        consumers.append(dst[i]);
     }
+    if (consumers.length() == 0) return;
+    modifier.doIt();
+    for (unsigned int i = 0; i < consumers.length(); ++i)
+        modifier.connect(src[0], consumers[i]);
 }
 
 // postConstructor of a link of the chain; the id is removed by the destructor

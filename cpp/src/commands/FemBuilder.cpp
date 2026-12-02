@@ -110,14 +110,18 @@ static MString deleteIfExists(const MString& node)
            + "\"` == \"tRetopo\") fem -fatUnlock \"" + node + "\"; delete \"" + node + "\"; }";
 }
 
+static MString melQuoted(const MString& cmd);
+
 // One MEL string deleting each node that still exists when it runs, one at a time. Inside an MDGModifier a failed command
 // stays pending and every later doIt() replays it first: a node already gone (deleted with the history of another one)
-// must never make the delete fail.
+// must never make the delete fail. A node that cannot be deleted is named in a warning and the next ones still go (a MEL
+// error would stop the whole string).
 static MString deleteEachIfExists(const MStringArray& nodes)
 {
     MString cmd;
     for (unsigned int i = 0; i < nodes.length(); ++i)
-        cmd += deleteIfExists(nodes[i]) + " ";
+        cmd += MString("if (catch(eval(") + melQuoted(deleteIfExists(nodes[i])) + "))) warning \"[fem] could not delete "
+             + nodes[i] + "\"; ";
     return cmd;
 }
 
@@ -6130,6 +6134,27 @@ MStatus removeMesh(MDGModifier& mod, MStringArray& /*undoCmds*/,
             plug = upstreamPlugOf(node + ".input[" + k + "].inputGeometry");
         }
     }
+    // The embedder slots paired with the body (tGeo.ozId -> tissueOzId[slot]): also found when a non-deformer node (a
+    // polyNormalPerVertex, a polySoftEdge...) sits between the embedder and the shape and stops the walk above.
+    if (tgeo.length() > 0)
+    {
+        MStringArray paired = melStrArr(MString("listConnections -plugs true -source false -destination true \"") + tgeo + ".ozId\"");
+        for (unsigned int i = 0; i < paired.length(); ++i)
+        {
+            const std::string p = trimResult(paired[i]).asChar();
+            const size_t dot = p.find(".tissueOzId[");
+            if (dot == std::string::npos) continue;
+            const MString node(p.substr(0, dot).c_str());
+            if (nodeTypeOf(node) != "tEmbedder") continue;
+            const int k = std::atoi(p.c_str() + dot + 12);
+            bool known = false;
+            for (const EmbedderSlot& es : embSlots) known = known || (es.node == node && es.slot == k);
+            if (known) continue;
+            MStringArray outs = melStrArr(MString("listConnections -plugs true -source false -destination true \"") + node
+                                          + ".outputGeometry[" + k + "]\"");
+            embSlots.push_back({node, k, outs.length() > 0 ? trimResult(outs[0]) : MString()});
+        }
+    }
 
     // 2. Payload nodes and attachments referencing this mesh through iGeo1Data / iGeo2.
     MStringArray payloadRoots;
@@ -6228,7 +6253,7 @@ MStatus removeMesh(MDGModifier& mod, MStringArray& /*undoCmds*/,
     {
         const MString inSlot = es.node + ".input[" + es.slot + "]";
         const MString up = upstreamPlugOf(inSlot + ".inputGeometry");
-        if (up.length() > 0)
+        if (up.length() > 0 && es.inMeshPlug.length() > 0)
             melExec(MString("connectAttr -f \"") + up + "\" \"" + es.inMeshPlug + "\";");
         melExec(MString("removeMultiInstance -break true \"") + inSlot + "\";");
         melExec(MString("removeMultiInstance -break true \"") + es.node + ".outputGeometry[" + es.slot + "]\";");
@@ -6295,6 +6320,17 @@ MStatus removeMesh(MDGModifier& mod, MStringArray& /*undoCmds*/,
     }
     int nDel = (int)existing.length();
     disconnectDriverOutputs(existing);
+    // The payload links go together: their oGeo is cut first, so that the delete guard of each (OzPayloadChain.h) finds no
+    // consumer to reconnect
+    for (unsigned int i = 0; i < existing.length(); ++i)
+    {
+        const MString t = nodeTypeOf(existing[i]);
+        if (t != "tMaterial" && t != "tFiber" && t != "tRestShape" && t != "tCollisionMap") continue;
+        MStringArray dsts = melStrArr(MString("listConnections -plugs true -source false -destination true \"") + existing[i]
+                                      + ".oGeo\"");
+        for (unsigned int d = 0; d < dsts.length(); ++d)
+            melExec(MString("disconnectAttr \"") + existing[i] + ".oGeo\" \"" + trimResult(dsts[d]) + "\";");
+    }
     if (nDel > 0)
         melExec(deleteEachIfExists(existing));
     for (unsigned int m = 0; m < sourceXforms.length(); ++m)
@@ -6316,8 +6352,9 @@ MStatus removeMesh(MDGModifier& mod, MStringArray& /*undoCmds*/,
         }
     }
 
+    // (an iGeo element is already gone with its connection: kDelete disconnect behavior)
     for (unsigned int i = 0; i < solverPlugs.length(); ++i)
-        melExec(MString("removeMultiInstance -break true \"") + solverPlugs[i] + "\";");
+        melExec(MString("catchQuiet(`removeMultiInstance -break true \"") + solverPlugs[i] + "\"`);");
 
     refreshEmbedderTissueIndices(solverShape);
 
