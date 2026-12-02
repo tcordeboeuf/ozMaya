@@ -38,8 +38,7 @@ global proc AEtSolverDrawTemplate(string $nodeName)
             AEaddRampControl ($nodeName + ".fiberRestColorRamp");
         editorTemplate -endLayout;
 
-        // projected fat (tFatProject drawMode / drawLines): points coloured by the tFatProject, grey behind a clip plane.
-        // The fat itself has no draw: its sim mesh shows the two surfaces.
+        // Fat colours: not used by the draw (the fat has no draw of its own: its sim mesh shows the two surfaces).
         editorTemplate -beginLayout "Fat" -collapse 1;
             editorTemplate -suppress "fatInnerColor";
             editorTemplate -addControl "fatOuterColor";

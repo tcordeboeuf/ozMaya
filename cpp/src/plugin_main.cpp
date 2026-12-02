@@ -540,6 +540,16 @@ MStatus initializePlugin(MObject plugin)
                                     false, false);
     }
     {
+        // tRetopo: a deformer after the tFatProject (or of a light copy), outputGeometry[0] = its light mesh
+        MStatus s = fnPlugin.registerNode(TRetopoNode::typeName, TRetopoNode::typeId, TRetopoNode::creator, TRetopoNode::initialize,
+                                          MPxNode::kDeformerNode);
+        if (!s) { MGlobal::displayError(MString("[FEMSolver] Failed to register deformer: tRetopo - ") + s.errorString()); return s; }
+        MGlobal::displayInfo("[FEMSolver] Registered deformer: tRetopo");
+        // the maps of the node before, painted on the light mesh (like the tFatProject ones)
+        for (const char* map : {"depthMap", "tensionMap", "offsetMap", "relaxMap"})
+            MGlobal::executeCommand(MString("makePaintable -attrType \"doubleArray\" \"tRetopo\" \"") + map + "\";", false, false);
+    }
+    {
         MString paintableClass("paintable");
         MStatus s = fnPlugin.registerNode(TRestShapeNode::typeName, TRestShapeNode::typeId,
                                           TRestShapeNode::creator, TRestShapeNode::initialize,
@@ -644,7 +654,6 @@ MStatus initializePlugin(MObject plugin)
         { FemGlobalsNode::typeId,     FemGlobalsNode::typeName,     FemGlobalsNode::creator,     FemGlobalsNode::initialize },
         { TAttributeOverrideNode::typeId, TAttributeOverrideNode::typeName, TAttributeOverrideNode::creator, TAttributeOverrideNode::initialize },
         { TSolverLinkNode::typeId,    TSolverLinkNode::typeName,    TSolverLinkNode::creator,    TSolverLinkNode::initialize },
-        { TRetopoNode::typeId,        TRetopoNode::typeName,        TRetopoNode::creator,        TRetopoNode::initialize },
     };
     for (const auto& n : kNodes)
     {

@@ -1,4 +1,6 @@
 #include "TRetopoNode.h"
+#include "TFatProjectNode.h"
+#include "dll_loader/OzGeomLoader.h"
 #include "OzMeshReverse.h"
 #include "dll_loader/OzGeomLoader.h"
 #include "FEMLog.h"
@@ -21,11 +23,19 @@
 #include <maya/MPointArray.h>
 #include <maya/MPlug.h>
 #include <maya/MGlobal.h>
+#include <maya/MArrayDataHandle.h>
+#include <maya/MArrayDataBuilder.h>
+#include <maya/MFileIO.h>
+#include <maya/MNodeMessage.h>
+#include <maya/MPlugArray.h>
+#include <maya/MItGeometry.h>
 
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 MTypeId TRetopoNode::typeId   = MTypeId(0x00127751);
@@ -57,11 +67,92 @@ MObject TRetopoNode::aSculptCapture;
 MObject TRetopoNode::aReverseNormals;
 MObject TRetopoNode::aComputeBackend;
 MObject TRetopoNode::aOutMesh;
-MObject TRetopoNode::aOutMapIdx;
-MObject TRetopoNode::aOutMapWeights;
-MObject TRetopoNode::aOutMapCount;
+const char* const TRetopoNode::kMapNames[TRetopoNode::kMapCount] = {"depthMap", "tensionMap", "offsetMap", "relaxMap"};
+MObject TRetopoNode::aMaps[TRetopoNode::kMapCount];
+MObject TRetopoNode::aOutMaps[TRetopoNode::kMapCount];
 
 void* TRetopoNode::creator() { return new TRetopoNode(); }
+
+void TRetopoNode::postConstructor()
+{
+    MPxDeformerNode::postConstructor();
+    MObject self = thisMObject();
+    m_deleteCallback = MNodeMessage::addNodeAboutToDeleteCallback(self, onAboutToDelete, nullptr);
+}
+
+TRetopoNode::~TRetopoNode()
+{
+    if (m_deleteCallback) MMessage::removeCallback(m_deleteCallback);
+}
+
+MStatus TRetopoNode::deform(MDataBlock&, MItGeometry&, const MMatrix&, unsigned int)
+{
+    // Not used: compute() writes outputGeometry[0] (the light mesh) itself
+    return MS::kSuccess;
+}
+
+void TRetopoNode::onAboutToDelete(MObject& node, MDGModifier& modifier, void*)
+{
+    if (MFileIO::isReadingFile() || MFileIO::isNewingFile() || MFileIO::isOpeningFile()) return;
+    unwire(node, modifier);
+}
+
+bool TRetopoNode::unwire(const MObject& node, MDGModifier& mod)
+{
+    MFnDependencyNode fn(node);
+    const MPlug outGeo = fn.findPlug(outputGeom, false).elementByLogicalIndex(0);
+    const MPlug inGeo = fn.findPlug(input, false).elementByLogicalIndex(0).child(inputGeom);
+    const MPlug outMesh = fn.findPlug(aOutMesh, false);
+    MPlugArray src;
+    inGeo.connectedTo(src, true, false);
+    const MPlug stackSrc = src.length() > 0 && src[0].node() != node ? src[0] : MPlug();
+    // the tFatProject of a fat inner (inMesh <- oProjected): it feeds the inner rest again
+    MObject fpObj;
+    fn.findPlug(aInMesh, false).connectedTo(src, true, false);
+    if (src.length() > 0 && MFnDependencyNode(src[0].node()).typeName() == TFatProjectNode::typeName) fpObj = src[0].node();
+    const MPlug restSrc = fpObj.isNull() ? stackSrc : MFnDependencyNode(fpObj).findPlug("oMesh", false);
+
+    // The maps it drives keep their current value (the maps painted here at the resolution of the node before), read before any change
+    std::vector<std::pair<MPlug, MObject>> mapValues;
+    for (int k = 0; k < kMapCount; ++k)
+    {
+        const MPlug out = fn.findPlug(aOutMaps[k], false);
+        MPlugArray dsts;
+        out.connectedTo(dsts, false, true);
+        if (dsts.length() == 0) continue;
+        MObject cur = out.asMObject();
+        const MDoubleArray values = cur.isNull() ? MDoubleArray() : MFnDoubleArrayData(cur).array();
+        for (unsigned int i = 0; i < dsts.length(); ++i)
+        {
+            if (dsts[i].node() == node) continue;
+            mod.disconnect(out, dsts[i]);
+            MFnDoubleArrayData fd;
+            mapValues.push_back({dsts[i], fd.create(values)});
+        }
+    }
+
+    // The disconnects are applied before the connects (a disconnect and a connect of the same destination queued together in the
+    // modifier of a delete make the delete fail)
+    std::vector<std::pair<MPlug, MPlug>> connects;
+    auto move = [&](const MPlug& from, const MPlug& to) {
+        MPlugArray dsts;
+        from.connectedTo(dsts, false, true);
+        for (unsigned int i = 0; i < dsts.length(); ++i)
+        {
+            if (dsts[i].node() == node) continue;
+            mod.disconnect(from, dsts[i]);
+            if (!to.isNull()) connects.push_back({to, dsts[i]});
+        }
+    };
+    move(outGeo, stackSrc);
+    move(outMesh, restSrc);
+    // nothing rewired: the node is already out of the graph (fem -retopoRemove, -fatBake)
+    if (connects.empty() && mapValues.empty()) return false;
+    mod.doIt();
+    for (const auto& c : connects) mod.connect(c.first, c.second);
+    for (auto& m : mapValues) mod.newPlugValue(m.first, m.second);
+    return true;
+}
 
 namespace
 {
@@ -122,14 +213,51 @@ namespace
 
 MStatus TRetopoNode::compute(const MPlug& plug, MDataBlock& data)
 {
+    // outputGeometry[0] = the light mesh (a copy of outMesh), the head of the stack of the mesh it feeds
+    if (plug == outputGeom || (plug.isElement() && plug.array() == outputGeom))
+    {
+        MStatus status;
+        MObject light = data.inputValue(aOutMesh, &status).asMesh();
+        MArrayDataHandle outArray = data.outputArrayValue(outputGeom, &status);
+        CHECK_MSTATUS_AND_RETURN_IT(status);
+        MArrayDataBuilder builder = outArray.builder(&status);
+        CHECK_MSTATUS_AND_RETURN_IT(status);
+        MDataHandle out = builder.addElement(0, &status);
+        CHECK_MSTATUS_AND_RETURN_IT(status);
+        MFnMeshData fnData;
+        MObject copy = fnData.create(&status);
+        CHECK_MSTATUS_AND_RETURN_IT(status);
+        if (!light.isNull()) MFnMesh().copy(light, copy, &status);
+        out.setMObject(copy);
+        outArray.set(builder);
+        outArray.setAllClean();
+        return MS::kSuccess;
+    }
     if (plug == aOutMesh) return computeMesh(data);
-    if (plug == aOutMapIdx || plug == aOutMapWeights || plug == aOutMapCount) return computeMap(data);
+    for (int k = 0; k < kMapCount; ++k)
+        if (plug == aOutMaps[k]) return computeMaps(data);
     return MS::kUnknownParameter;
+}
+
+MObject TRetopoNode::inputMesh() const
+{
+    MPlug in(thisMObject(), aInMesh);
+    if (in.isConnected()) return in.asMObject();
+    return MPlug(thisMObject(), input).elementByLogicalIndex(0).child(inputGeom).asMObject();
+}
+
+MObject TRetopoNode::inputMesh(MDataBlock& data)
+{
+    if (MPlug(thisMObject(), aInMesh).isConnected()) return data.inputValue(aInMesh).asMesh();
+    MStatus status;
+    MArrayDataHandle inArray = data.inputArrayValue(input, &status);
+    if (status && inArray.elementCount() > 0 && inArray.jumpToElement(0)) return inArray.inputValue().child(inputGeom).asMesh();
+    return MObject();
 }
 
 int TRetopoNode::inputVertexCount() const
 {
-    MObject mesh = MPlug(thisMObject(), aInMesh).asMObject();
+    MObject mesh = inputMesh();
     return mesh.isNull() || !mesh.hasFn(MFn::kMesh) ? 0 : MFnMesh(mesh).numVertices();
 }
 
@@ -141,7 +269,7 @@ bool TRetopoNode::restPositions(std::vector<float>& out) const
         worldPositions(MFnMesh(rest), matrixOf(MPlug(thisMObject(), aRestMatrix).asMObject()), out);
         return true;
     }
-    MObject in = MPlug(thisMObject(), aInMesh).asMObject();
+    MObject in = inputMesh();
     if (in.isNull() || !in.hasFn(MFn::kMesh)) return false;
     worldPositions(MFnMesh(in), matrixOf(MPlug(thisMObject(), aInMatrix).asMObject()), out);
     return true;
@@ -152,7 +280,7 @@ MStatus TRetopoNode::computeMesh(MDataBlock& data)
     MStatus status;
     const std::string self = MFnDependencyNode(thisMObject()).name().asChar();
     std::string warning;
-    MObject inObj = data.inputValue(aInMesh).asMesh();
+    MObject inObj = inputMesh(data);
     MObject outObj;
 
     if (!inObj.isNull())
@@ -351,7 +479,7 @@ bool TRetopoNode::applySculpt(MDataBlock& data, MFnMesh& neutral, std::vector<do
     return true;
 }
 
-MStatus TRetopoNode::computeMap(MDataBlock& data)
+bool TRetopoNode::closestMap(MDataBlock& data, unsigned int& nRest)
 {
     // The closest point of every input vertex at rest on the light mesh laid on the rest shape (no lift): a map painted on the
     // light mesh goes back to the input vertices (docs/theory/fat.rst). Built once per rest shape and stored topology.
@@ -360,9 +488,10 @@ MStatus TRetopoNode::computeMap(MDataBlock& data)
     std::vector<float> noLift;
     MObject restObj = data.inputValue(aInRest).asMesh();
     const bool restIsInput = restObj.isNull() || !restObj.hasFn(MFn::kMesh);
-    if (restIsInput) restObj = data.inputValue(aInMesh).asMesh();
+    if (restIsInput) restObj = inputMesh(data);
     const bool haveRest = !restObj.isNull() && restObj.hasFn(MFn::kMesh);
     unsigned int nv = haveRest ? (unsigned int)MFnMesh(restObj).numVertices() : 0;
+    nRest = nv;
     std::string warning;
     const bool retopo = haveRest && validRetopo(faces, anchors, weights, noLift, nv, warning);
 
@@ -415,19 +544,143 @@ MStatus TRetopoNode::computeMap(MDataBlock& data)
                 MGlobal::displayWarning("[tRetopo] OzRetopo.dll / OzFatTools.dll missing: no closest point map");
         }
     }
-    MFnIntArrayData fi;
-    MFnDoubleArrayData fd;
-    MIntArray idx((unsigned int)m_mapIdx.size());
-    for (size_t i = 0; i < m_mapIdx.size(); ++i) idx[(unsigned int)i] = m_mapIdx[i];
-    MDoubleArray w((unsigned int)m_mapW.size());
-    for (size_t i = 0; i < m_mapW.size(); ++i) w[(unsigned int)i] = m_mapW[i];
-    data.outputValue(aOutMapIdx).setMObject(fi.create(idx));
-    data.outputValue(aOutMapWeights).setMObject(fd.create(w));
-    data.outputValue(aOutMapCount).setInt(m_mapCount);
-    data.setClean(aOutMapIdx);
-    data.setClean(aOutMapWeights);
-    data.setClean(aOutMapCount);
+    return m_mapCount > 0 && m_mapIdx.size() == 3 * (size_t)nv;
+}
+
+MStatus TRetopoNode::computeMaps(MDataBlock& data)
+{
+    // Each map painted on the light mesh, at the resolution of the input (the node before): through the closest point map, or as it is
+    // when it already has the input vertex count (no topology: the light mesh is the input)
+    unsigned int nv = 0;
+    const bool mapped = closestMap(data, nv);
+    const auto* ft = mapped ? oz_geom_loader::fat_tools((OzBackend)data.inputValue(aComputeBackend).asShort(), nv) : nullptr;
+    std::string warning;
+    std::vector<float> idxW(m_mapW.size());
+    for (size_t i = 0; i < m_mapW.size(); ++i) idxW[i] = (float)m_mapW[i];
+    for (int k = 0; k < kMapCount; ++k)
+    {
+        MObject obj = data.inputValue(aMaps[k]).data();
+        MDoubleArray painted = obj.isNull() || !obj.hasFn(MFn::kDoubleArrayData) ? MDoubleArray() : MFnDoubleArrayData(obj).array();
+        // Artisan writes the array up to the last painted vertex: the light vertices past its end are unpainted (1)
+        {
+            const unsigned int want = mapped ? (unsigned int)m_mapCount : nv;
+            if (painted.length() > 0 && painted.length() < want)
+            {
+                const unsigned int from = painted.length();
+                painted.setLength(want);
+                for (unsigned int i = from; i < want; ++i) painted[i] = 1.0;
+            }
+        }
+        MDoubleArray out;
+        if (painted.length() > 0 && painted.length() == nv && !mapped)
+            out = painted;
+        else if (painted.length() > 0 && mapped && painted.length() == (unsigned int)m_mapCount)
+        {
+            if (!ft)
+                warning += std::string(" ") + kMapNames[k] + " not given back (OzFatTools.dll missing);";
+            else
+            {
+                std::vector<float> src(painted.length()), dst(nv, 0.f);
+                for (unsigned int i = 0; i < painted.length(); ++i) src[i] = (float)painted[i];
+                ft->point_map_apply(m_mapIdx.data(), idxW.data(), (int)nv, src.data(), 1, dst.data());
+                out.setLength(nv);
+                for (unsigned int i = 0; i < nv; ++i) out[i] = dst[i];
+            }
+        }
+        else if (painted.length() > 0)
+            warning += std::string(" ") + kMapNames[k] + " has " + std::to_string(painted.length()) + " values for "
+                     + std::to_string(mapped ? m_mapCount : (int)nv) + " light vertices (ignored, paint it again);";
+        MFnDoubleArrayData fd;
+        data.outputValue(aOutMaps[k]).setMObject(fd.create(out));
+        data.setClean(aOutMaps[k]);
+    }
+    if (!warning.empty() && warning != m_lastWarning)
+        MGlobal::displayWarning(MString("[tRetopo] ") + MFnDependencyNode(thisMObject()).name() + ":" + warning.c_str());
+    if (!warning.empty()) m_lastWarning = warning;
     return MS::kSuccess;
+}
+
+int TRetopoNode::adoptMaps(MDGModifier& mod, const MObject& node, const MIntArray& anchors, const MDoubleArray& weights,
+                           std::string& warning)
+{
+    MFnDependencyNode fn(node);
+    const MPlug inGeo = fn.findPlug(input, false).elementByLogicalIndex(0).child(inputGeom);
+    MPlugArray src;
+    inGeo.connectedTo(src, true, false);
+    if (src.length() == 0) return 0;
+    MFnDependencyNode fnPrev(src[0].node());
+    // the input vertex count: the resolution of the maps of the node before
+    MObject inObj = inGeo.asMObject();
+    const unsigned int nIn = inObj.isNull() || !inObj.hasFn(MFn::kMesh) ? 0u : (unsigned int)MFnMesh(inObj).numVertices();
+    const unsigned int nLight = anchors.length() / 3;
+    const bool retopo = nLight > 0 && weights.length() == anchors.length();
+    const auto* rt = retopo ? oz_geom_loader::retopo((OzBackend)fn.findPlug(aComputeBackend, false).asShort()) : nullptr;
+    if (retopo && !rt)
+    {
+        warning += " OzRetopo.dll missing: maps not carried;";
+        return 0;
+    }
+    std::vector<int> a(anchors.length());
+    for (unsigned int i = 0; i < anchors.length(); ++i) a[i] = anchors[i];
+    std::vector<double> w(weights.length());
+    for (unsigned int i = 0; i < weights.length(); ++i) w[i] = weights[i];
+    int written = 0;
+    for (int k = 0; k < kMapCount; ++k)
+    {
+        MPlug prev = fnPrev.findPlug(kMapNames[k], false);
+        if (prev.isNull()) continue;
+        MObject cur = prev.asMObject();
+        MDoubleArray full = cur.isNull() || !cur.hasFn(MFn::kDoubleArrayData) ? MDoubleArray() : MFnDoubleArrayData(cur).array();
+        // Artisan writes the array up to the last painted vertex: the vertices past its end are unpainted (1)
+        if (full.length() > 0 && full.length() < nIn)
+        {
+            const unsigned int from = full.length();
+            full.setLength(nIn);
+            for (unsigned int i = from; i < nIn; ++i) full[i] = 1.0;
+        }
+        MDoubleArray values;
+        if (full.length() > 0 && full.length() != nIn)
+        {
+            warning += std::string(" ") + fnPrev.name().asChar() + "." + kMapNames[k] + " has " + std::to_string(full.length())
+                     + " values for " + std::to_string(nIn) + " vertices: not carried (paint it again on the light mesh);";
+        }
+        else if (full.length() > 0 && retopo)
+        {
+            bool valid = true;
+            for (size_t i = 0; valid && i < a.size(); ++i) valid = a[i] >= 0 && a[i] < (int)full.length();
+            if (valid)
+            {
+                std::vector<double> in(full.length()), out(nLight);
+                for (unsigned int i = 0; i < full.length(); ++i) in[i] = full[i];
+                rt->anchor_interpolate(a.data(), w.data(), (int)nLight, in.data(), 1, out.data());
+                values = MDoubleArray(out.data(), nLight);
+            }
+        }
+        else
+            values = full;
+        // never empty (Artisan shows a missing value as 0): an unpainted map is 1 on every light vertex
+        if (values.length() == 0)
+        {
+            const unsigned int n = retopo ? nLight : nIn;
+            values = MDoubleArray(n, 1.0);
+        }
+        MFnDoubleArrayData fd;
+        MObject data = fd.create(values);
+        mod.newPlugValue(fn.findPlug(aMaps[k], false), data);
+        bool painted = false;
+        for (unsigned int i = 0; i < full.length() && !painted; ++i) painted = std::abs(full[i] - 1.0) > 1e-6;
+        if (painted) ++written;
+        // the node before reads the maps given back by this node
+        const MPlug out = fn.findPlug(aOutMaps[k], false);
+        MPlugArray cur2;
+        prev.connectedTo(cur2, true, false);
+        if (cur2.length() == 0 || cur2[0] != out)
+        {
+            if (cur2.length() > 0) mod.disconnect(cur2[0], prev);
+            mod.connect(out, prev);
+        }
+    }
+    return written;
 }
 
 MStatus TRetopoNode::initialize()
@@ -560,31 +813,42 @@ MStatus TRetopoNode::initialize()
     CHECK_MSTATUS_AND_RETURN_IT(status);
     fnTyped.setStorable(false); fnTyped.setWritable(false); fnTyped.setKeyable(false);
     CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aOutMesh));
-    aOutMapIdx = fnTyped.create("oMapIdx", "omi", MFnData::kIntArray, MObject::kNullObj, &status);
-    CHECK_MSTATUS_AND_RETURN_IT(status);
-    fnTyped.setStorable(false); fnTyped.setWritable(false);
-    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aOutMapIdx));
-    aOutMapWeights = fnTyped.create("oMapWeights", "omw", MFnData::kDoubleArray, MObject::kNullObj, &status);
-    CHECK_MSTATUS_AND_RETURN_IT(status);
-    fnTyped.setStorable(false); fnTyped.setWritable(false);
-    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aOutMapWeights));
-    aOutMapCount = fnNum.create("oMapCount", "omcn", MFnNumericData::kInt, 0, &status);
-    CHECK_MSTATUS_AND_RETURN_IT(status);
-    fnNum.setStorable(false); fnNum.setWritable(false); fnNum.setKeyable(false);
-    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aOutMapCount));
+    {
+        // the maps painted on the light mesh (makePaintable in plugin_main) and given back at the input resolution
+        const char* shortNames[kMapCount] = {"dpm", "tnm", "ofm", "rlm"};
+        const char* outNames[kMapCount][2] = {{"oDepthMap", "odpm"}, {"oTensionMap", "otnm"}, {"oOffsetMap", "oofm"}, {"oRelaxMap", "orlm"}};
+        for (int k = 0; k < kMapCount; ++k)
+        {
+            MObject def = fnD.create(MDoubleArray());
+            aMaps[k] = fnTyped.create(kMapNames[k], shortNames[k], MFnData::kDoubleArray, def, &status);
+            CHECK_MSTATUS_AND_RETURN_IT(status);
+            fnTyped.setStorable(true); fnTyped.setKeyable(false);
+            CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aMaps[k]));
+            aOutMaps[k] = fnTyped.create(outNames[k][0], outNames[k][1], MFnData::kDoubleArray, MObject::kNullObj, &status);
+            CHECK_MSTATUS_AND_RETURN_IT(status);
+            fnTyped.setStorable(false); fnTyped.setWritable(false);
+            CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aOutMaps[k]));
+        }
+    }
 
     // The light mesh follows the input and the stored topology; the closest point map never reads the input mesh (no cycle with
     // the tFatProject that reads it back)
     const MObject meshIns[] = {aInMesh, aInMatrix, aInRest, aRestMatrix, aInHitKind, aFaces, aAnchors, aWeights, aLifts,
                                aReverseNormals, aComputeBackend, aSculpt, aSculptMatrix, aSculptMode, aSculptWeight,
                                aSculptSmoothing, aSculptCapture};
-    for (const MObject& in : meshIns) attributeAffects(in, aOutMesh);
-    const MObject mapIns[] = {aInRest, aRestMatrix, aFaces, aAnchors, aWeights, aComputeBackend};
-    for (const MObject& in : mapIns)
+    for (const MObject& in : meshIns)
     {
-        attributeAffects(in, aOutMapIdx);
-        attributeAffects(in, aOutMapWeights);
-        attributeAffects(in, aOutMapCount);
+        attributeAffects(in, aOutMesh);
+        attributeAffects(in, outputGeom);
+    }
+    // input[0]: the geometry of a plain mesh (inMesh not connected)
+    attributeAffects(input, aOutMesh);
+    attributeAffects(inputGeom, aOutMesh);
+    const MObject mapIns[] = {aInRest, aRestMatrix, aFaces, aAnchors, aWeights, aComputeBackend};
+    for (int k = 0; k < kMapCount; ++k)
+    {
+        for (const MObject& in : mapIns) attributeAffects(in, aOutMaps[k]);
+        attributeAffects(aMaps[k], aOutMaps[k]);
     }
     return MS::kSuccess;
 }
@@ -598,10 +862,10 @@ MStatus TRetopoNode::buildRetopo(MObject& faces, MObject& anchors, MObject& weig
         report = "OzRetopo.dll missing";
         return MS::kFailure;
     }
-    MObject inObj = MPlug(thisMObject(), aInMesh).asMObject();
+    MObject inObj = inputMesh();
     if (inObj.isNull() || !inObj.hasFn(MFn::kMesh) || MFnMesh(inObj).numVertices() == 0)
     {
-        report = "no input mesh (inMesh is not connected, or the mesh upstream does not evaluate: a projection that is off or has no target)";
+        report = "no input mesh (inMesh / input[0] are not connected, or the mesh upstream does not evaluate: a projection that is off or has no target)";
         return MS::kFailure;
     }
     MFnMesh fnIn(inObj);

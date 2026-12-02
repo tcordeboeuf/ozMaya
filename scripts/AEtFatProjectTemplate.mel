@@ -1,36 +1,105 @@
 // AEtFatProjectTemplate.mel - Attribute Editor of tFatProject (fat inner projected from the outer onto the targets,
 // docs/theory/fat.rst). The node heads the inner's stack (input = the outer Orig) and feeds the
 // inner Orig (rest).
-// Maps are painted on the INNER mesh (one value per inner vertex, retopo included): empty = depth 0 (on the projection; 1 = on the outer), tension 0, offset 1, relax 1.
+// Maps are painted on the INNER mesh (one value per inner vertex, 1 where unpainted: paint 0 where the effect is not wanted). The
+// envelope of each map is its only amount: effect = envelope x map, envelope 0 (default) = no effect. Offset in cm; depth, tension,
+// relax are weights clamped to 1 (an envelope above 1 saturates the partly painted zones). With a tRetopo the maps are painted on it
+// (the light mesh) and drive these: the rows show and paint the tRetopo ones.
+// The settings a mode does not use are dimmed here and hidden from the channel box (TFatProjectNode::updateChannelBox):
+// recompute off = every setting, source mode (a modelled inner) = reverseNormals.
 
-global proc AEtFatProjectPaintNew(string $plug)
+// Settings dimmed for the mode of the node
+global proc AEtFatProjectDim(string $node)
 {
-    string $node = `plugNode $plug`;
-    columnLayout -adjustableColumn true;
-        rowLayout -numberOfColumns 4 -columnWidth4 100 100 100 100;
-            button -label "Paint Depth" -command ("python(\"from oz_maya.tools import fem_actions; "
-                + "fem_actions.paint_fat_project_map('depthMap', '" + $node + "')\")") AEtFatProjectPaintDepth;
-            button -label "Paint Tension" -command ("python(\"from oz_maya.tools import fem_actions; "
-                + "fem_actions.paint_fat_project_map('tensionMap', '" + $node + "')\")") AEtFatProjectPaintTension;
-            button -label "Paint Offset" -command ("python(\"from oz_maya.tools import fem_actions; "
-                + "fem_actions.paint_fat_project_map('offsetMap', '" + $node + "')\")") AEtFatProjectPaintOffset;
-            button -label "Paint Relax" -command ("python(\"from oz_maya.tools import fem_actions; "
-                + "fem_actions.paint_fat_project_map('relaxMap', '" + $node + "')\")") AEtFatProjectPaintRelax;
-        setParent ..;
-    setParent ..;
+    if (!`objExists $node`) return;
+    int $recompute = `getAttr ($node + ".recompute")`;
+    int $source = size(`listConnections -source true -destination false ($node + ".iSource")`) > 0;
+    string $settings[] = {"projectionMode", "minThickness", "maxDistance", "searchRadius", "normalSmoothIterations",
+                          "smoothIterations", "depthEnvelope", "tensionEnvelope", "offsetEnvelope", "relaxEnvelope"};
+    for ($a in $settings)
+        editorTemplate -dimControl $node $a (!$recompute);
+    editorTemplate -dimControl $node "reverseNormals" (!$recompute || $source);
 }
 
-global proc AEtFatProjectPaintReplace(string $plug)
+global proc AEtFatProjectDimChanged(string $node)
+{
+    AEtFatProjectDim $node;
+}
+
+// One map row: its label, its state (painted or not, value range) and Paint / Clear
+global proc string AEtFatProjectMapLabel(string $attr)
+{
+    if ($attr == "depthMap") return "Depth Map";
+    if ($attr == "tensionMap") return "Tension Map";
+    if ($attr == "offsetMap") return "Offset Map";
+    return "Relax Map";
+}
+
+global proc string AEtFatProjectMapState(string $plug)
+{
+    float $values[] = `getAttr $plug`;
+    int $n = size($values);
+    int $painted = 0;
+    for ($v in $values) if (abs($v - 1.0) > 1e-6) { $painted = 1; break; }
+    if ($n == 0 || !$painted) return "not painted (1 everywhere: the envelope acts on the whole inner)";
+    float $lo = $values[0];
+    float $hi = $values[0];
+    for ($v in $values)
+    {
+        if ($v < $lo) $lo = $v;
+        if ($v > $hi) $hi = $v;
+    }
+    return ("PAINTED: " + $n + " values, " + $lo + " .. " + $hi);
+}
+
+// The plug the map is painted on: the map of the tRetopo that drives it (light mesh), else the map itself
+global proc string AEtFatProjectMapSource(string $plug)
+{
+    string $src[] = `listConnections -source true -destination false -type tRetopo $plug`;
+    if (size($src) > 0) return ($src[0] + "." + `plugAttr $plug`);
+    return $plug;
+}
+
+global proc AEtFatProjectMapRefresh(string $plug)
+{
+    string $attr = `plugAttr $plug`;
+    string $ctrl = "AEtFatProjectMapState_" + $attr;
+    if (!`text -exists $ctrl`) return;
+    string $source = AEtFatProjectMapSource($plug);
+    string $state = AEtFatProjectMapState($source);
+    if ($source != $plug) $state = $state + "  (on " + `plugNode $source` + ")";
+    text -edit -label $state -font (startsWith($state, "PAINTED") ? "boldLabelFont" : "obliqueLabelFont") $ctrl;
+}
+
+global proc AEtFatProjectMapNew(string $plug)
+{
+    string $attr = `plugAttr $plug`;
+    rowLayout -numberOfColumns 4 -columnWidth4 145 190 55 55 -adjustableColumn 2 -columnAttach4 "right" "left" "both" "both"
+              -columnOffset4 4 6 2 2 ("AEtFatProjectMapRow_" + $attr);
+        text -label (AEtFatProjectMapLabel($attr));
+        text -label "" -align "left" ("AEtFatProjectMapState_" + $attr);
+        button -label "Paint" ("AEtFatProjectMapPaint_" + $attr);
+        button -label "Clear" ("AEtFatProjectMapClear_" + $attr);
+    setParent ..;
+    AEtFatProjectMapReplace $plug;
+}
+
+global proc AEtFatProjectMapReplace(string $plug)
 {
     string $node = `plugNode $plug`;
-    button -edit -command ("python(\"from oz_maya.tools import fem_actions; "
-        + "fem_actions.paint_fat_project_map('depthMap', '" + $node + "')\")") AEtFatProjectPaintDepth;
-    button -edit -command ("python(\"from oz_maya.tools import fem_actions; "
-        + "fem_actions.paint_fat_project_map('tensionMap', '" + $node + "')\")") AEtFatProjectPaintTension;
-    button -edit -command ("python(\"from oz_maya.tools import fem_actions; "
-        + "fem_actions.paint_fat_project_map('offsetMap', '" + $node + "')\")") AEtFatProjectPaintOffset;
-    button -edit -command ("python(\"from oz_maya.tools import fem_actions; "
-        + "fem_actions.paint_fat_project_map('relaxMap', '" + $node + "')\")") AEtFatProjectPaintRelax;
+    string $attr = `plugAttr $plug`;
+    button -edit -command ("python(\"from oz_maya.tools import fem_actions; fem_actions.paint_fat_project_map('" + $attr + "', '"
+                           + $node + "')\")") ("AEtFatProjectMapPaint_" + $attr);
+    // painted on the tRetopo when one drives the map (cleared there too)
+    string $source = AEtFatProjectMapSource($plug);
+    button -edit -command ("python(\"from oz_maya.tools import fem_actions; fem_actions.clear_fat_project_map('" + $attr + "', '" + $node
+                           + "')\"); AEtFatProjectMapRefresh \"" + $plug + "\";") ("AEtFatProjectMapClear_" + $attr);
+    AEtFatProjectMapRefresh $plug;
+    // the state follows the paint strokes
+    scriptJob -parent ("AEtFatProjectMapRow_" + $attr) -replacePrevious
+              -attributeChange $source ("AEtFatProjectMapRefresh \"" + $plug + "\"");
+    // the mode may have changed while the editor showed another node (a connection to iSource has no changeCommand)
+    AEtFatProjectDim $node;
 }
 
 global proc AEtFatProjectTemplate(string $nodeName)
@@ -38,34 +107,41 @@ global proc AEtFatProjectTemplate(string $nodeName)
     editorTemplate -beginScrollLayout;
 
         editorTemplate -beginLayout "Projection" -collapse 0;
-            // off: the inner stays on the last projection. While the simulation runs (time != start frame) a change
-            // is held and applied back at the start frame.
-            editorTemplate -addControl "recompute";
+            // off: the inner stays on the last projection (every setting below is unused). While the simulation runs (time != start
+            // frame) a change is held and applied back at the start frame.
+            editorTemplate -addControl "recompute" "AEtFatProjectDimChanged";
             // closest: closest point on the targets (borders along the smoothed normal); ray: along the smoothed normal
             editorTemplate -addControl "projectionMode";
-            // cm; maxDistance 0 = 3 x the median ray distance
-            editorTemplate -addControl "offset";
+            // cm: the thinnest fat, also the depth limit under the outer
             editorTemplate -addControl "minThickness";
+            // cm; 0 = 3 x the median ray distance
             editorTemplate -addControl "maxDistance";
-            // on: inner normals towards the targets, like a modelled inner (the fat volume normals point out of it)
+            // cm; targets farther than this from the outer are left out (0 = auto)
+            editorTemplate -addControl "searchRadius";
+            // on: inner normals towards the targets, like a modelled inner (unused in source mode: the model keeps its orientation)
             editorTemplate -addControl "reverseNormals";
         editorTemplate -endLayout;
 
-        // Solver draw (select the fat): point colours by projection kind (blue ray, green closest, yellow fill, red
-        // overlap, purple thin), thickness or target; drawLines = outer -> inner segment per vertex
-        editorTemplate -beginLayout "Draw" -collapse 0;
-            editorTemplate -addControl "drawMode";
-            editorTemplate -addControl "drawLines";
+        // Each envelope is the amount of its map (0 = no effect), the map says where (1 unpainted, paint 0 where not wanted)
+        editorTemplate -beginLayout "Maps (envelope x map)" -collapse 0;
+            // cm above the targets
+            editorTemplate -addControl "offsetEnvelope" -label "Offset (cm)";
+            editorTemplate -callCustom "AEtFatProjectMapNew" "AEtFatProjectMapReplace" "offsetMap";
+            // towards the outer: 1 = minThickness under it
+            editorTemplate -addControl "depthEnvelope" -label "Depth";
+            editorTemplate -callCustom "AEtFatProjectMapNew" "AEtFatProjectMapReplace" "depthMap";
+            // relax step of the projection (0 = the raw projection)
+            editorTemplate -addControl "relaxEnvelope" -label "Relax";
+            editorTemplate -callCustom "AEtFatProjectMapNew" "AEtFatProjectMapReplace" "relaxMap";
+            // the inner spans the valleys between the targets instead of following them
+            editorTemplate -addControl "tensionEnvelope" -label "Tension";
+            editorTemplate -callCustom "AEtFatProjectMapNew" "AEtFatProjectMapReplace" "tensionMap";
         editorTemplate -endLayout;
 
-        editorTemplate -beginLayout "Smoothing" -collapse 0;
+        editorTemplate -beginLayout "Smoothing" -collapse 1;
             editorTemplate -addControl "normalSmoothIterations";
+            // passes of the relax (its amount is the Relax envelope)
             editorTemplate -addControl "smoothIterations";
-            editorTemplate -addControl "smoothStrength";
-        editorTemplate -endLayout;
-
-        editorTemplate -beginLayout "Maps (painted on the inner)" -collapse 0;
-            editorTemplate -callCustom "AEtFatProjectPaintNew" "AEtFatProjectPaintReplace" "depthMap";
         editorTemplate -endLayout;
 
         editorTemplate -beginLayout "Result" -collapse 1;
@@ -74,21 +150,24 @@ global proc AEtFatProjectTemplate(string $nodeName)
             editorTemplate -addControl "oOverlapCount";
         editorTemplate -endLayout;
 
+        editorTemplate -beginLayout "Advanced" -collapse 1;
+            editorTemplate -addControl "computeBackend";
+        editorTemplate -endLayout;
+
         // iTarget[] (fem -fatTarget / -fatTargetRemove) and outerRestMatrix are captured at creation
         editorTemplate -suppress "iTarget";
         editorTemplate -suppress "outerRestMatrix";
-        editorTemplate -suppress "tensionMap";
-        editorTemplate -suppress "offsetMap";
-        editorTemplate -suppress "relaxMap";
         editorTemplate -suppress "oMesh";
         editorTemplate -suppress "oProjected";
         editorTemplate -suppress "oLiftLimit";
-        editorTemplate -suppress "iMapIdx";
-        editorTemplate -suppress "iMapWeights";
-        editorTemplate -suppress "iMapCount";
         editorTemplate -suppress "oHitTarget";
         editorTemplate -suppress "oHitKind";
         editorTemplate -suppress "oThickness";
+        editorTemplate -suppress "oTargetHits";
+        editorTemplate -suppress "iSource";
+        editorTemplate -suppress "sourceMatrix";
+        editorTemplate -suppress "startFrame";
+        editorTemplate -suppress "envelope";
 
         editorTemplate -addExtraControls;
     editorTemplate -endScrollLayout;

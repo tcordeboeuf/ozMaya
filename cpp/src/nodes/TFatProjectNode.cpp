@@ -33,6 +33,7 @@
 #include <maya/MDGMessage.h>
 #include <maya/MAnimControl.h>
 #include <maya/MBoundingBox.h>
+#include <maya/MFileIO.h>
 
 #include <algorithm>
 #include <chrono>
@@ -57,24 +58,21 @@ MObject TFatProjectNode::aFrozenTargetHits;
 MObject TFatProjectNode::aFrozenCounts;
 MObject TFatProjectNode::aProjectionMode;
 MObject TFatProjectNode::aMaxDistance;
-MObject TFatProjectNode::aOffset;
 MObject TFatProjectNode::aMinThickness;
 MObject TFatProjectNode::aSearchRadius;
 MObject TFatProjectNode::aNormalSmoothIterations;
 MObject TFatProjectNode::aSmoothIterations;
-MObject TFatProjectNode::aSmoothStrength;
 MObject TFatProjectNode::aDepthMap;
 MObject TFatProjectNode::aTensionMap;
 MObject TFatProjectNode::aOffsetMap;
 MObject TFatProjectNode::aRelaxMap;
+MObject TFatProjectNode::aDepthEnvelope;
+MObject TFatProjectNode::aTensionEnvelope;
+MObject TFatProjectNode::aOffsetEnvelope;
+MObject TFatProjectNode::aRelaxEnvelope;
 MObject TFatProjectNode::aReverseNormals;
 MObject TFatProjectNode::aSource;
 MObject TFatProjectNode::aSourceMatrix;
-MObject TFatProjectNode::aMapIdx;
-MObject TFatProjectNode::aMapWeights;
-MObject TFatProjectNode::aMapCount;
-MObject TFatProjectNode::aDrawMode;
-MObject TFatProjectNode::aDrawLines;
 MObject TFatProjectNode::aComputeBackend;
 MObject TFatProjectNode::aOutMesh;
 MObject TFatProjectNode::aOutProjected;
@@ -93,11 +91,14 @@ void TFatProjectNode::postConstructor()
 {
     MPxDeformerNode::postConstructor();
     m_timeCallback = MDGMessage::addTimeChangeCallback(onTimeChange, this);
+    MObject self = thisMObject();
+    m_attrCallback = MNodeMessage::addAttributeChangedCallback(self, onAttributeChanged, this);
 }
 
 TFatProjectNode::~TFatProjectNode()
 {
     if (m_timeCallback) MMessage::removeCallback(m_timeCallback);
+    if (m_attrCallback) MMessage::removeCallback(m_attrCallback);
     if (m_ctx && m_ctxApi) m_ctxApi->context_destroy(m_ctx);
 }
 
@@ -114,6 +115,33 @@ void TFatProjectNode::onTimeChange(MTime& time, void* clientData)
     // the time change callback runs before the new frame evaluates: the frame pulls the new projection
     MGlobal::executeCommand(MString("dgdirty \"") + name + ".oMesh\" \"" + name + ".oProjected\" \"" + name + ".oLiftLimit\" \"" + name + ".oHitTarget\" \"" + name
                             + ".oHitKind\" \"" + name + ".oThickness\" \"" + name + ".outputGeometry[0]\";", false, false);
+}
+
+// A mode change shows / hides the settings it uses in the channel box
+void TFatProjectNode::onAttributeChanged(MNodeMessage::AttributeMessage msg, MPlug& plug, MPlug&, void* clientData)
+{
+    if (MFileIO::isReadingFile() || MFileIO::isOpeningFile()) return;
+    if (!(msg & (MNodeMessage::kAttributeSet | MNodeMessage::kConnectionMade | MNodeMessage::kConnectionBroken))) return;
+    const MObject attr = plug.attribute();
+    if (attr == aRecompute || attr == aSmoothIterations || attr == aSource)
+        static_cast<TFatProjectNode*>(clientData)->updateChannelBox();
+}
+
+void TFatProjectNode::updateChannelBox()
+{
+    const MObject self = thisMObject();
+    const bool recompute = MPlug(self, aRecompute).asBool();
+    const bool source = MPlug(self, aSource).isConnected();
+    const struct { const MObject* attr; bool used; } settings[] = {
+        {&aProjectionMode, recompute}, {&aMaxDistance, recompute}, {&aMinThickness, recompute},
+        {&aNormalSmoothIterations, recompute}, {&aSmoothIterations, recompute},
+        {&aReverseNormals, recompute && !source}, {&aDepthEnvelope, recompute}, {&aTensionEnvelope, recompute},
+        {&aOffsetEnvelope, recompute}, {&aRelaxEnvelope, recompute}};
+    for (const auto& s : settings)
+    {
+        MPlug p(self, *s.attr);
+        p.setChannelBox(s.used);
+    }
 }
 
 MStatus TFatProjectNode::deform(MDataBlock&, MItGeometry&, const MMatrix&, unsigned int)
@@ -382,64 +410,41 @@ MStatus TFatProjectNode::computeProjection(MDataBlock& data)
         const std::vector<int>& tMesh = m_tMesh;
         const int nTargets = m_nTargets;
 
-        // 3. Maps and settings. The maps are painted on the inner the artist sees: the light mesh of a tRetopo downstream, whose
-        //    closest point map (iMapIdx / iMapWeights, 3 light vertices per projected vertex) brings them back to the projection
-        //    resolution (nv), else the projection itself.
-        std::vector<int> mapIdx;
-        std::vector<float> mapW;
-        const unsigned int nLight = sourceMode ? 0u : (unsigned int)std::max(0, data.inputValue(aMapCount).asInt());
-        if (nLight > 0)
-        {
-            mapIdx.reserve(3 * (size_t)nv);
-            MObject io = data.inputValue(aMapIdx).data(), wo = data.inputValue(aMapWeights).data();
-            if (!io.isNull() && !wo.isNull() && io.hasFn(MFn::kIntArrayData) && wo.hasFn(MFn::kDoubleArrayData))
-            {
-                const MIntArray ia = MFnIntArrayData(io).array();
-                const MDoubleArray wa = MFnDoubleArrayData(wo).array();
-                if (ia.length() == 3 * nv && wa.length() == 3 * nv)
-                {
-                    mapIdx.resize(ia.length());
-                    mapW.resize(wa.length());
-                    for (unsigned int i = 0; i < ia.length(); ++i) { mapIdx[i] = ia[i]; mapW[i] = (float)wa[i]; }
-                }
-            }
-        }
-        auto map = [&](const MObject& attr, const char* name) {
+        // 3. Maps and settings, one value per projected vertex (a tRetopo after the node drives them from the maps painted on
+        //    its light mesh)
+        // Each map times its envelope (the only amount): a map is 1 where unpainted, painted values clamped to [0, 1]; envelope 0 =
+        // no effect (empty: the kernel neutral). scale: the envelope multiplies the map, else the map alone (offset: the envelope
+        // is the cm of params.offset)
+        auto map = [&](const MObject& attr, const MObject& envAttr, bool scale, const char* name) {
+            const float env = (float)data.inputValue(envAttr).asDouble();
+            if (env <= 0.f) return std::vector<float>();
             MObject obj = data.inputValue(attr).data();
             const unsigned int len = obj.isNull() ? 0 : MFnDoubleArrayData(obj).length();
-            if (nLight > 0 && len == nLight && nLight != nv)
-            {
-                const std::vector<float> painted = readMap(data, attr, nLight, name, warning);
-                const auto* ft = oz_geom_loader::fat_tools((OzBackend)backend, nv);
-                if (!ft || mapIdx.size() != 3 * (size_t)nv)
-                {
-                    warning += std::string(" ") + name + " painted on the light inner not carried to the projection ("
-                             + (ft ? "the tRetopo gives no closest point map" : "OzFatTools.dll missing") + ");";
-                    return std::vector<float>();
-                }
-                std::vector<float> out(nv, 0.f);
-                ft->point_map_apply(mapIdx.data(), mapW.data(), (int)nv, painted.data(), 1, out.data());
-                return out;
-            }
-            if (len != 0 && len != nv)
-            {
+            // Artisan writes the array up to the last painted vertex: the vertices past its end are unpainted (1)
+            std::vector<float> m(nv, 1.f);
+            if (len > nv)
                 warning += std::string(" ") + name + " has " + std::to_string(len) + " values for " + std::to_string(nv)
                          + " vertices (ignored, paint it again);";
-                return std::vector<float>();
+            else if (len > 0)
+            {
+                const MDoubleArray values = MFnDoubleArrayData(obj).array();
+                for (unsigned int i = 0; i < len; ++i) m[i] = (float)values[i];
             }
-            return readMap(data, attr, nv, name, warning);
+            for (float& v : m)
+            {
+                v = std::min(1.f, std::max(0.f, v));
+                if (scale) v = std::min(1.f, env * v);
+            }
+            return m;
         };
-        m_projMaps[0] = map(aDepthMap,   "depthMap");
-        m_projMaps[1] = map(aTensionMap, "tensionMap");
-        m_projMaps[2] = map(aOffsetMap,  "offsetMap");
-        m_projMaps[3] = map(aRelaxMap,   "relaxMap");
         // depthMap is a blend weight towards the outer (0 = the projection, 1 = minThickness under the outer, or the
         // modelled inner in source mode); the kernel depth is the opposite (1 = the projection)
-        std::vector<float> depth(m_projMaps[0]);
+        std::vector<float> depth = map(aDepthMap, aDepthEnvelope, true, "depthMap");
         for (float& d : depth) d = 1.f - d;
-        const std::vector<float>& tension = m_projMaps[1];
-        const std::vector<float>& offsetM = m_projMaps[2];
-        const std::vector<float>& relaxM  = m_projMaps[3];
+        const std::vector<float> tension = map(aTensionMap, aTensionEnvelope, true, "tensionMap");
+        const std::vector<float> offsetM = map(aOffsetMap, aOffsetEnvelope, false, "offsetMap");
+        const std::vector<float> relaxM  = map(aRelaxMap, aRelaxEnvelope, true, "relaxMap");
+        const float offsetCm = (float)std::max(0.0, data.inputValue(aOffsetEnvelope).asDouble());
 
         std::vector<float> innerPos(outerPos);
         bool projected = false;
@@ -454,11 +459,11 @@ MStatus TFatProjectNode::computeProjection(MDataBlock& data)
             fp->default_params(&params);
             params.projection_mode          = data.inputValue(aProjectionMode).asShort();
             params.max_distance             = (float)data.inputValue(aMaxDistance).asDouble();
-            params.offset                   = (float)data.inputValue(aOffset).asDouble();
+            params.offset                   = offsetCm;   // offsetEnvelope (cm) x offsetMap
             params.min_thickness            = (float)data.inputValue(aMinThickness).asDouble();
             params.normal_smooth_iterations = data.inputValue(aNormalSmoothIterations).asInt();
             params.smooth_iterations        = data.inputValue(aSmoothIterations).asInt();
-            params.smooth_strength          = (float)data.inputValue(aSmoothStrength).asDouble();
+            params.smooth_strength          = relaxM.empty() ? 0.f : 1.f;   // the relax step is relaxEnvelope x relaxMap
             params.source_mode              = sourceMode ? 1 : 0;
             params.relax_map                = relaxM.empty() ? nullptr : relaxM.data();
 
@@ -717,36 +722,7 @@ MStatus TFatProjectNode::initialize()
     fnEnum.setStorable(true); fnEnum.setKeyable(false); fnEnum.setChannelBox(true);
     CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aProjectionMode));
 
-    struct DoubleAttr { MObject* attr; const char* name; const char* shortName; double def; };
-    const DoubleAttr doubles[] = {
-        {&aMaxDistance,   "maxDistance",    "mxd", 0.0},
-        {&aOffset,        "offset",         "ofs", 0.05},
-        {&aMinThickness,  "minThickness",   "mth", 0.02},
-        {&aSearchRadius,  "searchRadius",   "srd", 0.0},
-        {&aSmoothStrength, "smoothStrength", "sms", 0.5}};
-    for (const DoubleAttr& d : doubles)
-    {
-        *d.attr = fnNum.create(d.name, d.shortName, MFnNumericData::kDouble, d.def, &status);
-        CHECK_MSTATUS_AND_RETURN_IT(status);
-        fnNum.setMin(0.0);
-        if (d.attr == &aSmoothStrength) fnNum.setMax(1.0);
-        fnNum.setStorable(true); fnNum.setKeyable(false); fnNum.setChannelBox(true);
-        CHECK_MSTATUS_AND_RETURN_IT(addAttribute(*d.attr));
-    }
-    struct IntAttr { MObject* attr; const char* name; const char* shortName; int def; };
-    const IntAttr ints[] = {
-        {&aNormalSmoothIterations, "normalSmoothIterations", "nsi", 10},
-        {&aSmoothIterations,       "smoothIterations",       "smi", 5}};
-    for (const IntAttr& d : ints)
-    {
-        *d.attr = fnNum.create(d.name, d.shortName, MFnNumericData::kInt, d.def, &status);
-        CHECK_MSTATUS_AND_RETURN_IT(status);
-        fnNum.setMin(0);
-        fnNum.setStorable(true); fnNum.setKeyable(false); fnNum.setChannelBox(true);
-        CHECK_MSTATUS_AND_RETURN_IT(addAttribute(*d.attr));
-    }
-
-    // Paintable per-vertex maps of the outer (makePaintable -attrType "doubleArray", like tFiber.endPoints)
+    // Paintable per-vertex maps of the inner (makePaintable -attrType "doubleArray", like tFiber.endPoints)
     const char* mapNames[][2] = {{"depthMap", "dpm"}, {"tensionMap", "tnm"}, {"offsetMap", "ofm"}, {"relaxMap", "rlm"}};
     MObject* maps[] = {&aDepthMap, &aTensionMap, &aOffsetMap, &aRelaxMap};
     for (int k = 0; k < 4; ++k)
@@ -757,6 +733,30 @@ MStatus TFatProjectNode::initialize()
         CHECK_MSTATUS_AND_RETURN_IT(status);
         fnTyped.setStorable(true); fnTyped.setKeyable(false);
         CHECK_MSTATUS_AND_RETURN_IT(addAttribute(*maps[k]));
+    }
+
+    // Settings in channel box order (the creation order): each envelope (the amount of its map, 0 = off, softMax 1) above the setting
+    // it goes with: depth above minThickness (its limit), relax and tension above smoothIterations (the relax passes)
+    struct Setting { MObject* attr; const char* name; const char* shortName; bool isInt; double def; bool envelope; };
+    const Setting settings[] = {
+        {&aMaxDistance,            "maxDistance",            "mxd", false, 0.0,  false},
+        {&aOffsetEnvelope,         "offsetEnvelope",         "ofe", false, 0.0,  true},
+        {&aDepthEnvelope,          "depthEnvelope",          "dpe", false, 0.0,  true},
+        {&aMinThickness,           "minThickness",           "mth", false, 0.02, false},
+        {&aSearchRadius,           "searchRadius",           "srd", false, 0.0,  false},
+        {&aRelaxEnvelope,          "relaxEnvelope",          "rle", false, 0.0,  true},
+        {&aTensionEnvelope,        "tensionEnvelope",        "tne", false, 0.0,  true},
+        {&aSmoothIterations,       "smoothIterations",       "smi", true,  5.0,  false},
+        {&aNormalSmoothIterations, "normalSmoothIterations", "nsi", true,  10.0, false}};
+    for (const Setting& d : settings)
+    {
+        *d.attr = d.isInt ? fnNum.create(d.name, d.shortName, MFnNumericData::kInt, (int)d.def, &status)
+                          : fnNum.create(d.name, d.shortName, MFnNumericData::kDouble, d.def, &status);
+        CHECK_MSTATUS_AND_RETURN_IT(status);
+        if (d.isInt) fnNum.setMin(0); else fnNum.setMin(0.0);
+        if (d.envelope) fnNum.setSoftMax(1.0);
+        fnNum.setStorable(true); fnNum.setKeyable(false); fnNum.setChannelBox(true);
+        CHECK_MSTATUS_AND_RETURN_IT(addAttribute(*d.attr));
     }
 
     aReverseNormals = fnNum.create("reverseNormals", "rvn", MFnNumericData::kBoolean, true, &status);
@@ -773,34 +773,6 @@ MStatus TFatProjectNode::initialize()
     CHECK_MSTATUS_AND_RETURN_IT(status);
     fnMat.setStorable(true); fnMat.setKeyable(false);
     CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aSourceMatrix));
-
-    // Closest point map of a tRetopo downstream (maps painted on the light inner), see aMapIdx
-    aMapIdx = fnTyped.create("iMapIdx", "imi", MFnData::kIntArray, MObject::kNullObj, &status);
-    CHECK_MSTATUS_AND_RETURN_IT(status);
-    fnTyped.setStorable(false); fnTyped.setKeyable(false);
-    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aMapIdx));
-    aMapWeights = fnTyped.create("iMapWeights", "imw", MFnData::kDoubleArray, MObject::kNullObj, &status);
-    CHECK_MSTATUS_AND_RETURN_IT(status);
-    fnTyped.setStorable(false); fnTyped.setKeyable(false);
-    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aMapWeights));
-    aMapCount = fnNum.create("iMapCount", "imc", MFnNumericData::kInt, 0, &status);
-    CHECK_MSTATUS_AND_RETURN_IT(status);
-    fnNum.setStorable(false); fnNum.setKeyable(false);
-    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aMapCount));
-
-    // Display (no attributeAffects: read by the solver draw)
-    aDrawMode = fnEnum.create("drawMode", "dwm", 1, &status);
-    CHECK_MSTATUS_AND_RETURN_IT(status);
-    fnEnum.addField("side", 0);
-    fnEnum.addField("projectionKind", 1);
-    fnEnum.addField("thickness", 2);
-    fnEnum.addField("target", 3);
-    fnEnum.setStorable(true); fnEnum.setKeyable(false); fnEnum.setChannelBox(true);
-    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aDrawMode));
-    aDrawLines = fnNum.create("drawLines", "dwl", MFnNumericData::kBoolean, false, &status);
-    CHECK_MSTATUS_AND_RETURN_IT(status);
-    fnNum.setStorable(true); fnNum.setKeyable(false); fnNum.setChannelBox(true);
-    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aDrawLines));
 
     // Compute backend of the Oz geometry DLLs (docs/theory/fat.rst)
     aComputeBackend = fnEnum.create("computeBackend", "cbk", 0, &status);
@@ -857,11 +829,12 @@ MStatus TFatProjectNode::initialize()
     }
 
     const MObject inputs[] = {input, inputGeom, aTarget, aTargetMesh, aTargetRestMatrix, aTargetEnable,
-                              aOuterRestMatrix, aRecompute, aStartFrame, aProjectionMode, aMaxDistance, aOffset, aMinThickness,
+                              aOuterRestMatrix, aRecompute, aStartFrame, aProjectionMode, aMaxDistance, aMinThickness,
                               aSearchRadius,
-                              aNormalSmoothIterations, aSmoothIterations, aSmoothStrength,
+                              aNormalSmoothIterations, aSmoothIterations,
                               aDepthMap, aTensionMap, aOffsetMap, aRelaxMap,
-                              aReverseNormals, aSource, aSourceMatrix, aMapIdx, aMapWeights, aMapCount,
+                              aDepthEnvelope, aTensionEnvelope, aOffsetEnvelope, aRelaxEnvelope,
+                              aReverseNormals, aSource, aSourceMatrix,
                               aComputeBackend};
     const MObject outputs[] = {aOutMesh, aOutProjected, aOutLiftLimit, aOutHitTarget, aOutHitKind, aOutThickness,
                                aOutMissCount, aOutFlipCount, aOutOverlapCount, aOutTargetHits};

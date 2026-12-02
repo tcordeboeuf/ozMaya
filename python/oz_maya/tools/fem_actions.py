@@ -976,8 +976,15 @@ def remove_fat_outer_retopo():
 
 
 def _fat_project_inner(fat):
-    """Inner mesh of a tFatProject: the mesh fed by its oMesh (generated, retopo or modelled inner)."""
-    for dst in cmds.listConnections(fat + ".oMesh", source=False, destination=True, plugs=True) or []:
+    """Inner mesh of a tFatProject: the mesh fed by its oMesh (generated or modelled inner), or by the outMesh of its tRetopo
+    (light inner)."""
+    plugs = [fat + ".oMesh"]
+    for rt in cmds.listConnections(fat + ".oProjected", source=False, destination=True, type="tRetopo") or []:
+        plugs.append(rt + ".outMesh")
+    dsts = []
+    for plug in plugs:
+        dsts += cmds.listConnections(plug, source=False, destination=True, plugs=True) or []
+    for dst in dsts:
         node = dst.split(".")[0]
         if cmds.nodeType(node) == "mesh":
             return (cmds.listRelatives(node, parent=True) or [None])[0]
@@ -995,6 +1002,11 @@ def paint_fat_project_map(attr, fat=None):
     if not fat:
         _warn("Select a projected fat (tFatProject, outer or inner mesh) to paint its {}.".format(attr))
         return
+    # with a tRetopo the map is painted on it (light mesh) and drives the tFatProject one
+    driver = cmds.listConnections("{}.{}".format(fat, attr), source=True, destination=False, type="tRetopo") or []
+    if driver:
+        paint_retopo_map(attr, driver[0])
+        return
     inner = _fat_project_inner(fat)
     if not inner:
         _warn("{} feeds no inner mesh (oMesh not connected).".format(fat))
@@ -1003,7 +1015,64 @@ def paint_fat_project_map(attr, fat=None):
     if not cmds.getAttr(inner + ".visibility"):
         cmds.setAttr(inner + ".visibility", True)
         om.MGlobal.displayInfo("{} {} shown to paint it".format(_LOG_PREFIX, inner))
+    _fill_map_for_paint("{}.{}".format(fat, attr), cmds.polyEvaluate(inner, vertex=True))
     _open_paint(inner, fat, "tFatProject", attr)
+
+
+def _retopo_light_mesh(retopo):
+    """Transform of the light mesh a tRetopo feeds (its rest Orig through outMesh, else the mesh at the end of outputGeometry[0])."""
+    for plug in (retopo + ".outMesh", retopo + ".outputGeometry[0]"):
+        for dst in cmds.listConnections(plug, source=False, destination=True, shapes=True) or []:
+            if cmds.nodeType(dst) == "mesh":
+                return (cmds.listRelatives(dst, parent=True) or [None])[0]
+    history = cmds.listFuture(retopo, type="mesh") or []
+    return (cmds.listRelatives(history[0], parent=True) or [None])[0] if history else None
+
+
+def _fill_map_for_paint(plug, count):
+    """A per vertex map about to be painted gets one value per vertex (unpainted = 1, values kept): Artisan shows what the node reads
+    and writes a full array."""
+    values = list(cmds.getAttr(plug) or [])
+    if len(values) == count:
+        return
+    values = (values + [1.0] * count)[:count]
+    cmds.setAttr(plug, values, type="doubleArray")
+
+
+def clear_fat_project_map(attr, fat):
+    """Reset a map of a tFatProject to 1 on every vertex (unpainted): on its tRetopo when one drives it (light mesh)."""
+    driver = cmds.listConnections("{}.{}".format(fat, attr), source=True, destination=False, type="tRetopo") or []
+    if driver:
+        clear_retopo_map(attr, driver[0])
+        return
+    inner = _fat_project_inner(fat)
+    count = cmds.polyEvaluate(inner, vertex=True) if inner else len(cmds.getAttr("{}.{}".format(fat, attr)) or [])
+    cmds.setAttr("{}.{}".format(fat, attr), [1.0] * count, type="doubleArray")
+
+
+def clear_retopo_map(attr, retopo):
+    """Reset a map of a tRetopo to 1 on every light vertex (unpainted)."""
+    light = _retopo_light_mesh(retopo)
+    count = cmds.polyEvaluate(light, vertex=True) if light else len(cmds.getAttr("{}.{}".format(retopo, attr)) or [])
+    cmds.setAttr("{}.{}".format(retopo, attr), [1.0] * count, type="doubleArray")
+
+
+def paint_retopo_map(attr, retopo):
+    """
+    Paint a map of a tRetopo on its light mesh (one value per light vertex): it drives the map of the same name of the node before it
+    (the tFatProject of a fat), docs/theory/fat.rst "Retopo".
+    :param attr: depthMap, tensionMap, offsetMap or relaxMap.
+    :param retopo: tRetopo node.
+    """
+    light = _retopo_light_mesh(retopo)
+    if not light:
+        _warn("{} feeds no light mesh.".format(retopo))
+        return
+    if not cmds.getAttr(light + ".visibility"):
+        cmds.setAttr(light + ".visibility", True)
+        om.MGlobal.displayInfo("{} {} shown to paint it".format(_LOG_PREFIX, light))
+    _fill_map_for_paint("{}.{}".format(retopo, attr), cmds.polyEvaluate(light, vertex=True))
+    _open_paint(light, retopo, "tRetopo", attr)
 
 
 def _selected_cut_planes():

@@ -303,6 +303,16 @@ def painted(node, attr, index_):
         return False
 
 
+def fat_map_painted(project, attr):
+    """A map of a tFatProject (on its tRetopo when one drives it) is painted when one value differs from 1 (unpainted = 1)."""
+    driver = cmds.listConnections("%s.%s" % (project, attr), source=True, destination=False, type="tRetopo") or []
+    try:
+        values = cmds.getAttr("%s.%s" % (driver[0] if driver else project, attr)) or []
+    except (RuntimeError, ValueError):
+        return False
+    return any(abs(v - 1.0) > 1e-6 for v in values)
+
+
 def map_items(found, body):
     """[MapItem] of a node; key "node<SEP>attribute<SEP>index<SEP>mesh" (index "" = a per vertex array), a fat "fat<SEP>tFatProject<SEP>attribute"
     (a separator no node name holds: a DAG path has "|")."""
@@ -311,7 +321,7 @@ def map_items(found, body):
     if found.type == "tFat":
         project = found.info.get("project")
         for attr, label in FAT_MAPS if project else ():
-            out.append(model.MapItem(MAP_SEP.join(("fat", project, attr)), label, scene.short(node), body, painted(project, attr, None)))
+            out.append(model.MapItem(MAP_SEP.join(("fat", project, attr)), label, scene.short(node), body, fat_map_painted(project, attr)))
         return out
     for attr, index_, label, role in MAPS.get(found.type, ()):
         if found.type == "tMaterial" and not found.info.get("layer"):
@@ -329,7 +339,10 @@ def map_spec(map_item):
     if parts[0] == "fat":
         from . import fem_actions
         inner = fem_actions._fat_project_inner(parts[1])
-        return "%s,%s,-1,%s" % (parts[1], parts[2], scene.long_name(inner)) if inner else ""
+        # a map driven by a tRetopo is painted on it (one value per light vertex)
+        driver = cmds.listConnections("%s.%s" % (parts[1], parts[2]), source=True, destination=False, type="tRetopo") or []
+        node = driver[0] if driver else parts[1]
+        return "%s,%s,-1,%s" % (node, parts[2], scene.long_name(inner)) if inner else ""
     node, attr, index_, mesh = parts
     return "%s,%s,%s,%s" % (node, attr, index_ if index_ != "" else -1, scene.long_name(mesh) or mesh)
 

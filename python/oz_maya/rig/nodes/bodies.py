@@ -35,7 +35,7 @@ _PROJECT_SKIP = ("startFrame", "recompute")
 # tRetopo: the frozen topology (attribute of the node, key of the record data, array type)
 _RETOPO_ARRAYS = (("faces", "retopoFaces", "Int32Array"), ("anchors", "retopoAnchors", "Int32Array"),
                   ("weights", "retopoWeights", "doubleArray"), ("lifts", "retopoLifts", "doubleArray"))
-_RETOPO_SKIP = tuple(attr for _, attr, _ in _RETOPO_ARRAYS) + ("featureEdges",)
+_RETOPO_SKIP = tuple(attr for _, attr, _ in _RETOPO_ARRAYS) + ("featureEdges",) + tuple(attr for attr, _ in create.FAT_PROJECT_MAPS)
 # the sculpt of a tRetopo: its settings are attrs of the record only when a sculpt is connected
 _SCULPT_ATTRS = tuple(create.RETOPO_SCULPT_ATTRS)
 
@@ -385,7 +385,11 @@ class FatNode(_model.FatNode, RigNode):
         project = {"target_enable": enables, "target_rest_matrices": matrices,
                    "recompute": bool(cmds.getAttr(fat_project + ".recompute"))}
         for attr, default in _PROJECT_MAPS:
-            values = cmds.getAttr("{}.{}".format(fat_project, attr)) or []
+            # a map driven by the tRetopo of the fat is painted on its light mesh: it belongs to the tRetopo record
+            driven = cmds.listConnections("{}.{}".format(fat_project, attr), source=True, destination=False, type="tRetopo")
+            values = None if driven else cmds.getAttr("{}.{}".format(fat_project, attr)) or []
+            if values and all(abs(v - 1.0) <= 1e-6 for v in values):
+                values = None   # 1 everywhere: unpainted
             node.maps[attr] = Map(role="inner", values=values or None, default=default)
         if scene.sources(fat_project + ".iSource"):
             project["source"] = True
@@ -497,9 +501,18 @@ class FatNode(_model.FatNode, RigNode):
     def _write_project_maps(self, fat_project, ctx):
         for attr, _ in _PROJECT_MAPS:
             map_ = self.maps.get(attr)
-            values = ctx.map_values(self, attr, map_) if map_ is not None and map_.values is not None else []
+            plug = "{}.{}".format(fat_project, attr)
+            driver = cmds.listConnections(plug, source=True, destination=False, type="tRetopo") or []
+            if driver:
+                # painted on the tRetopo (its record writes them); a map of the light inner stored here goes to it
+                if map_ is None or map_.values is None or map_.role != "inner":
+                    continue
+                plug = "{}.{}".format(driver[0], attr)
+            if map_ is None or map_.values is None:
+                continue   # unpainted: the node keeps its 1 on every vertex
+            values = ctx.map_values(self, attr, map_)
             if values is not None:
-                cmds.setAttr("{}.{}".format(fat_project, attr), values, type="doubleArray")
+                cmds.setAttr(plug, values, type="doubleArray")
 
     def post_build(self, ctx):
         """Clip planes (the stored transforms, or locators at their stored world matrix) and cuts (edge ids)."""
@@ -697,6 +710,15 @@ class RetopoNode(_model.RetopoNode, RigNode):
         if edges:
             node.data["feature_edges"] = edges
         node.data["source_vertices"] = cmds.polyEvaluate(found.refs["source"], vertex=True)
+        # the maps of the node before, painted on the light mesh (only those that drive it). Without topology the light mesh has the
+        # vertex order of the source: its maps go through the source, which is exact (a generated inner has no stored geometry)
+        role = "target" if node.data.get("faces") else "source"
+        for attr, default in create.FAT_PROJECT_MAPS:
+            if cmds.listConnections("{}.o{}{}".format(found.node, attr[0].upper(), attr[1:]), source=False, destination=True):
+                values = cmds.getAttr("{}.{}".format(found.node, attr)) or []
+                if values and all(abs(v - 1.0) <= 1e-6 for v in values):
+                    values = None   # 1 everywhere: unpainted
+                node.maps[attr] = Map(role=role, values=values or None, default=default)
         return node
 
     def create(self, ctx):
@@ -712,7 +734,7 @@ class RetopoNode(_model.RetopoNode, RigNode):
         created = scene.new_nodes("tRetopo", before)
         if not created:
             return None
-        light = cmds.listConnections(created[0] + ".outMesh", source=False, destination=True, type="mesh") or []
+        light = cmds.listConnections(created[0] + ".outputGeometry[0]", source=False, destination=True, type="mesh") or []
         if light:
             xform = scene.transform_of(light[0])
             ctx.resolved[self.refs["target"]] = xform
@@ -745,13 +767,13 @@ class RetopoNode(_model.RetopoNode, RigNode):
             ctx.report.note("{}: retopo computed again (other source topology)".format(self.label()))
             return
         # a mesh fed by the light mesh keeps its old faces when only the topology changes: every consumer is reconnected around the change
-        out = node + ".outMesh"
-        dests = cmds.listConnections(out, source=False, destination=True, plugs=True) or []
-        for dest in dests:
+        links = [(out, dest) for out in (node + ".outMesh", node + ".outputGeometry[0]")
+                 for dest in cmds.listConnections(out, source=False, destination=True, plugs=True) or []]
+        for out, dest in links:
             cmds.disconnectAttr(out, dest)
         for key, attr, data_type in _RETOPO_ARRAYS:
             cmds.setAttr("{}.{}".format(node, attr), arrays[key], type=data_type)
-        for dest in dests:
+        for out, dest in links:
             cmds.connectAttr(out, dest)
         if self.kind() == "fat":
             self._sync_part_count(ctx.scene_name(self.refs["target"]))
@@ -760,6 +782,8 @@ class RetopoNode(_model.RetopoNode, RigNode):
         """The sculpt (fem -fatSculpt; the mesh is recreated from its stored geometry when missing) on the light mesh in its final
         topology, then its stored capture (the neutral of the offset mode; fem -fatSculpt captures the current light mesh)."""
         node = ctx.built.get(self.id)
+        if node and "maps" in ctx.aspects:
+            self._write_maps(node, ctx)
         sculpt = self.refs.get("sculpt")
         if not node or not sculpt or self.kind() != "fat":
             return
@@ -773,6 +797,20 @@ class RetopoNode(_model.RetopoNode, RigNode):
             points = self._points_on_light(ctx, capture, label + " capture")
             if points is not None:
                 cmds.setAttr(node + ".sculptCapture", len(points), *[tuple(p) + (1.0,) for p in points], type="pointArray")
+
+    def _write_maps(self, node, ctx):
+        """The maps painted on the light mesh, in its final topology (they drive the maps of the node before)."""
+        if not self.maps:
+            return
+        ctx._targets.pop(ctx.scene_name(self.refs["target"]), None)
+        for attr, map_ in sorted(self.maps.items()):
+            if not cmds.attributeQuery(attr, node=node, exists=True):
+                continue
+            if map_.values is None:
+                continue   # unpainted: the node keeps its 1 on every light vertex
+            values = ctx.map_values(self, attr, map_)
+            if values is not None:
+                cmds.setAttr("{}.{}".format(node, attr), values, type="doubleArray")
 
     def _light_count(self, ctx):
         target = ctx.scene_name(self.refs["target"])

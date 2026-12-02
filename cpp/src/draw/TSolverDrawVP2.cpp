@@ -174,61 +174,6 @@ void oz_draw_vp2::addUIDrawables(MHWRender::MUIDrawManager& dm, const TSolverDra
     //     selected" gates) ---
     const OzDrawSelection sel{dd.showAll, dd.selectedTransforms, dd.selectedNodes, dd.attachShown};
     Vp2Renderer renderer(dm, dd);
-    const OzDrawWalkResult res = oz_draw::walk(dd.draw, dd.style, sel, renderer);
-    if (!res.reachedEnd) { endDrawable(dm, dd); return; }
-
-    const bool                   showAll           = dd.showAll;
-    const std::set<std::string>& selTransforms     = dd.selectedTransforms;
-    const std::set<std::string>& fatBodiesSelected = res.fatBodiesSelected;
-
-    // --- 6. Projected fat (tFatProject.drawMode / drawLines): the fat surfaces coloured per vertex (kind, thickness or
-    //        target), grey behind a clip plane, and the outer -> inner segments. The fat has no draw of its own: its sim
-    //        mesh shows both surfaces ---
-    if (!dd.draw.fatSurfaces.empty())
-    {
-        MPointArray dots;
-        MColorArray cols;
-        for (size_t k = 0; k < dd.draw.fatSurfaces.size(); ++k)
-        {
-            const auto& fs = dd.draw.fatSurfaces[k];
-            const int nV = (int)fs.verts.size() / 3;
-            if (k >= dd.fatPointColors.size() || (int)dd.fatPointColors[k].size() != nV) continue;   // not coloured
-            // visible when the fat body or any of its surfaces (inner / outer transform) is selected
-            if (!showAll && !selTransforms.count(fs.transform_name) && !fatBodiesSelected.count(fs.transform_name)) continue;
-            std::vector<char> clipped((size_t)nV, 0);
-            for (int c : fs.clipped) if (c >= 0 && c < nV) clipped[(size_t)c] = 1;
-            const std::vector<MColor>& pc = dd.fatPointColors[k];
-            for (int i = 0; i < nV; ++i)
-            {
-                dots.append(MPoint(fs.verts[i * 3], fs.verts[i * 3 + 1], fs.verts[i * 3 + 2]));
-                cols.append(clipped[(size_t)i] ? dd.fatClippedColor : pc[(size_t)i]);
-            }
-        }
-        if (dots.length())
-        {
-            dm.setPointSize(3.f * th);
-            toDrawSpace(dots, dd);
-            primitive(dm, dd, MHWRender::MUIDrawManager::kPoints, dots, &cols);
-        }
-        // projected fat: outer -> inner segment per vertex (tFatProject.drawLines)
-        MPointArray segs;
-        MColorArray segCols;
-        for (const auto& fl : dd.fatProjectLines)
-        {
-            if (!showAll && !selTransforms.count(fl.body) && !fatBodiesSelected.count(fl.body)) continue;
-            for (size_t i = 0; i < fl.pts.size(); ++i)
-            {
-                segs.append(fl.pts[i]);
-                segCols.append(fl.cols[i]);
-            }
-        }
-        if (segs.length())
-        {
-            dm.setLineWidth(1.f * th);
-            toDrawSpace(segs, dd);
-            primitive(dm, dd, MHWRender::MUIDrawManager::kLines, segs, &segCols);
-        }
-    }
-
+    oz_draw::walk(dd.draw, dd.style, sel, renderer);
     endDrawable(dm, dd);
 }

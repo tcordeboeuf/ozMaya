@@ -1,4 +1,5 @@
 #include "FemBuilder.h"
+#include "TRetopoNode.h"
 #include "FemGlobals.h"
 #include "FemGlobalsNode.h"
 #include "FEMLog.h"
@@ -95,11 +96,12 @@ static MString fatInnerPlug(const MString& fp)
     return rt.length() > 0 ? rt + ".outMesh" : fp + ".oMesh";
 }
 
-// Plug at the head of the inner stack (the first deformer of the inner reads it): the light mesh of its tRetopo, else outputGeometry[0]
+// Plug at the head of the inner stack (the first deformer of the inner reads it): the output of its tRetopo (a deformer after the
+// tFatProject), else outputGeometry[0]
 static MString fatStackPlug(const MString& fp)
 {
     const MString rt = retopoOfFatProject(fp);
-    return rt.length() > 0 ? rt + ".outMesh" : fp + ".outputGeometry[0]";
+    return (rt.length() > 0 ? rt : fp) + ".outputGeometry[0]";
 }
 
 // Undo command deleting a node only when it still exists (it may have gone with another one). A locked node (the
@@ -137,15 +139,6 @@ static void lockFatProject(const MString& fatProject, bool lock)
     {
         MFnDependencyNode fn(node);
         fn.setLocked(lock);
-        // its tRetopo (the light inner, its stored topology) goes with the same rule
-        if (fn.typeName() == "tFatProject")
-        {
-            const MString rt = retopoOfFatProject(fatProject);
-            MSelectionList rs;
-            MObject ro;
-            if (rt.length() > 0 && rs.add(rt) == MS::kSuccess && rs.getDependNode(0, ro) == MS::kSuccess)
-                MFnDependencyNode(ro).setLocked(lock);
-        }
     }
 }
 
@@ -1404,6 +1397,18 @@ static void protectFatProjectInputs(MStringArray* undoCmds, const MString& fatPr
     }
 }
 
+// The 4 maps of a new tFatProject: 1 on each of the `count` vertices (unpainted). Artisan shows a missing value as 0 while the
+// node reads it as 1, and a flood of 0 on an empty array writes nothing: a map is never left empty
+static void fillProjectMaps(const MString& fp, int count)
+{
+    if (count <= 0) return;
+    std::string ones;
+    ones.reserve(2 * (size_t)count);
+    for (int i = 0; i < count; ++i) ones += " 1";
+    for (const char* map : {"depthMap", "tensionMap", "offsetMap", "relaxMap"})
+        melExec(MString("setAttr \"") + fp + "." + map + "\" -type doubleArray " + count + ones.c_str() + ";");
+}
+
 // Outer and inner transforms of a tFatProject ("" when not wired)
 static void fatProjectMeshes(const MString& fatProject, MString& outerXform, MString& innerXform)
 {
@@ -1515,29 +1520,42 @@ MStatus insertFatRetopo(MDGModifier& mod, const MString& fatProject, MString& re
         MObject mo = fnFp.findPlug("outerRestMatrix", false).asMObject();
         if (!mo.isNull()) mod.newPlugValue(plug(fnRt, "restMatrix"), mo);
     }
-    // the maps painted on the light inner come back to the projection through the closest point map of the tRetopo
-    mod.connect(plug(fnRt, "oMapIdx"), plug(fnFp, "iMapIdx"));
-    mod.connect(plug(fnRt, "oMapWeights"), plug(fnFp, "iMapWeights"));
-    mod.connect(plug(fnRt, "oMapCount"), plug(fnFp, "iMapCount"));
-    // the consumers of the inner (rest geometry: inner Orig, tPart, model) and the head of the inner stack move to the light mesh
-    const MPlug srcs[2] = {fnFp.findPlug("oMesh", false), fnFp.findPlug("outputGeometry", false).elementByLogicalIndex(0)};
-    for (const MPlug& src : srcs)
+    // the consumers of the inner rest (inner Orig, tPart, model) move to outMesh, the head of the inner stack to outputGeometry[0]:
+    // the tRetopo is the deformer after the tFatProject (input[0] <- its outputGeometry[0])
+    const MPlug fpOut = fnFp.findPlug("outputGeometry", false).elementByLogicalIndex(0);
+    const MPlug rtOut = fnRt.findPlug("outputGeometry", false).elementByLogicalIndex(0);
+    MObject rtInGeoAttr = fnRt.attribute(MString("inputGeometry"));
+    const MPlug rtIn = fnRt.findPlug("input", false).elementByLogicalIndex(0).child(rtInGeoAttr);
+    const std::pair<MPlug, MPlug> moves[2] = {{fnFp.findPlug("oMesh", false), plug(fnRt, "outMesh")}, {fpOut, rtOut}};
+    for (const auto& m : moves)
     {
         MPlugArray dsts;
-        src.connectedTo(dsts, false, true);
+        m.first.connectedTo(dsts, false, true);
         for (unsigned int i = 0; i < dsts.length(); ++i)
         {
-            mod.disconnect(src, dsts[i]);
-            mod.connect(plug(fnRt, "outMesh"), dsts[i]);
+            mod.disconnect(m.first, dsts[i]);
+            mod.connect(m.second, dsts[i]);
         }
     }
     status = mod.doIt();
+    if (status)
+    {
+        mod.connect(fpOut, rtIn);
+        status = mod.doIt();
+    }
+    if (status)
+    {
+        // the maps of the tFatProject are painted on the tRetopo from now on (no topology yet: copied as they are), and driven back
+        std::string mapWarning;
+        TRetopoNode::adoptMaps(mod, rtObj, MIntArray(), MDoubleArray(), mapWarning);
+        if (!mapWarning.empty()) MGlobal::displayWarning(MString("[fem] -retopo:") + mapWarning.c_str());
+        status = mod.doIt();
+    }
     if (!status)
     {
         MGlobal::displayError(MString("[fem] -retopo: the wiring of the tRetopo of ") + fatProject + " failed");
         return status;
     }
-    if (fnFp.isLocked()) fnRt.setLocked(true);
     retopoOut = fnRt.name();
     return MS::kSuccess;
 }
@@ -1562,7 +1580,7 @@ MStatus createMeshRetopo(MStringArray& undoCmds, const MString& meshName, MStrin
     if (rt.length() == 0) return MS::kFailure;
     undoCmds.append(deleteIfExists(rt));
     // the live mesh (world cm) and its rest shape (the Orig of its history, captured at its world matrix)
-    melExec(MString("connectAttr -f \"") + shape + ".outMesh\" \"" + rt + ".inMesh\";");
+    melExec(MString("connectAttr -f \"") + shape + ".outMesh\" \"" + rt + ".input[0].inputGeometry\";");
     melExec(MString("connectAttr -f \"") + xform + ".worldMatrix[0]\" \"" + rt + ".inMatrix\";");
     if (orig.length() > 0 && !sameDagNode(orig, shape))
     {
@@ -1581,7 +1599,7 @@ MStatus createMeshRetopo(MStringArray& undoCmds, const MString& meshName, MStrin
     }
     undoCmds.append(deleteIfExists(xName));
     melExec(MString("sets -edit -forceElement initialShadingGroup \"") + xName + "|" + shapeName + "\";");
-    melExec(MString("connectAttr -f \"") + rt + ".outMesh\" \"" + xName + "|" + shapeName + ".inMesh\";");
+    melExec(MString("connectAttr -f \"") + rt + ".outputGeometry[0]\" \"" + xName + "|" + shapeName + ".inMesh\";");
     retopoOut = rt;
     outXformOut = xName;
     return MS::kSuccess;
@@ -1842,10 +1860,26 @@ MStatus autoAttachFat(MStringArray& undoCmds, const MString& fatProject, const M
     };
     std::vector<int> hitT(hitTarget.length()), hitK(hitKind.length());
     for (unsigned int i = 0; i < hitTarget.length(); ++i) { hitT[i] = hitTarget[i]; hitK[i] = hitKind[i]; }
-    // depthMap = blend towards the outer (0 = the projection); the kernels take the projection depth (1 = projection)
-    std::vector<double> depth = toVector(doubleArrayOf(fnFp, "depthMap"));
+    // The maps as the projection reads them (TFatProjectNode): envelope x map, a map is 1 where unpainted (also past the end of a
+    // short array), envelope 0 = no effect (empty), at the projection resolution (a tRetopo drives them there). depthMap = blend towards
+    // the outer (0 = the projection); the kernels take the projection depth (1 = projection). The offset map is the map alone, its
+    // envelope is the cm of prm.offset.
+    auto effective = [&](const char* mapName, const char* envName, bool scale) {
+        const double env = fnFp.findPlug(envName, false).asDouble();
+        if (env <= 0.0) return std::vector<double>();
+        std::vector<double> m = toVector(doubleArrayOf(fnFp, mapName));
+        if (m.size() > nOuter) m.clear();
+        m.resize(nOuter, 1.0);
+        for (double& v : m)
+        {
+            v = std::min(1.0, std::max(0.0, v));
+            if (scale) v = std::min(1.0, env * v);
+        }
+        return m;
+    };
+    std::vector<double> depth = effective("depthMap", "depthEnvelope", true);
     for (double& d : depth) d = 1.0 - d;
-    std::vector<double> offsetMap = toVector(doubleArrayOf(fnFp, "offsetMap"));
+    std::vector<double> offsetMap = effective("offsetMap", "offsetEnvelope", false);
     // Retopo (tRetopo): the per outer vertex projection outputs and maps go to the light inner through the
     // anchors (heaviest anchor for the hit, interpolated maps)
     std::vector<int> anchors;
@@ -1914,7 +1948,7 @@ MStatus autoAttachFat(MStringArray& undoCmds, const MString& fatProject, const M
     }
     OzAutoAttachParams prm;
     ft->auto_attach_default_params(&prm);
-    prm.offset = fnFp.findPlug("offset", false).asDouble();
+    prm.offset = std::max(0.0, fnFp.findPlug("offsetEnvelope", false).asDouble());
     MObject aEnable = fnFp.attribute("targetEnable"), aMesh = fnFp.attribute("iTargetMesh"),
             aMatrix = fnFp.attribute("targetRestMatrix");
     // Outer at rest in world cm (the projection's input[0]): a vertex painted below depth 1 is meant to stay off the
@@ -2271,16 +2305,10 @@ MStatus bakeFatProject(MDGModifier& wireMod, MDGModifier& deleteMod, const MStri
         if (rtName.length() > 0) { rs.add(rtName); rs.getDependNode(0, rtObj); }
     }
     MPlug outMesh = rtObj.isNull() ? fnFp.findPlug("oMesh", false) : MFnDependencyNode(rtObj).findPlug("outMesh", false);
+    MPlug rtOutGeo = rtObj.isNull() ? MPlug() : MFnDependencyNode(rtObj).findPlug("outputGeometry", false).elementByLogicalIndex(0);
     MPlugArray dsts, rtNext;
-    {
-        MPlugArray all;
-        outMesh.connectedTo(all, false, true);
-        for (unsigned int i = 0; i < all.length(); ++i)
-        {
-            if (!rtObj.isNull() && MFnAttribute(all[i].attribute()).name() == "inputGeometry") rtNext.append(all[i]);
-            else dsts.append(all[i]);
-        }
-    }
+    outMesh.connectedTo(dsts, false, true);
+    if (!rtObj.isNull()) rtOutGeo.connectedTo(rtNext, false, true);
     MPlug origIn;
     for (unsigned int i = 0; i < dsts.length() && origIn.isNull(); ++i)
         if (dsts[i].node().hasFn(MFn::kMesh)) origIn = dsts[i];
@@ -2306,13 +2334,21 @@ MStatus bakeFatProject(MDGModifier& wireMod, MDGModifier& deleteMod, const MStri
 
     for (unsigned int i = 0; i < dsts.length(); ++i) wireMod.disconnect(outMesh, dsts[i]);
     if (src.length() > 0) wireMod.disconnect(src[0], inGeo);
-    for (unsigned int i = 0; i < next.length(); ++i) wireMod.disconnect(rtObj.isNull() ? outGeo : outMesh, next[i]);
+    for (unsigned int i = 0; i < next.length(); ++i) wireMod.disconnect(rtObj.isNull() ? outGeo : rtOutGeo, next[i]);
     for (unsigned int i = 0; i < next.length(); ++i) wireMod.connect(innerHead, next[i]);
     // the two nodes go together: the plugs between them are cut first (a modifier deleting both with the plugs connected fails)
     if (!rtObj.isNull())
     {
         const struct { const char* name; bool fromProject; } between[] = {{"oProjected", true}, {"oLiftLimit", true}, {"oHitKind", true},
-                                                                         {"oMapIdx", false}, {"oMapWeights", false}, {"oMapCount", false}};
+                                                                         {"oDepthMap", false}, {"oTensionMap", false}, {"oOffsetMap", false},
+                                                                         {"oRelaxMap", false}};
+        {
+            // the stack link fp.outputGeometry[0] -> tRetopo.input[0]
+            MPlugArray to;
+            outGeo.connectedTo(to, false, true);
+            for (unsigned int i = 0; i < to.length(); ++i)
+                if (to[i].node() == rtObj) wireMod.disconnect(outGeo, to[i]);
+        }
         for (const auto& b : between)
         {
             MFnDependencyNode fnRtBake(rtObj);
@@ -2524,6 +2560,11 @@ static MStatus createFatProjectNode(const MString& outerShape, const MString& ou
         melExec(MString("connectAttr -f \"") + solverXform + ".startFrame\" \"" + fp + ".startFrame\";");
     outerRest = restMeshPlugOf(outerTransform, outerShape);
     melExec(MString("connectAttr -f \"") + outerRest + "\" \"" + fp + ".input[0].inputGeometry\";");
+    {
+        MIntArray count;
+        MGlobal::executeCommand(MString("polyEvaluate -vertex \"") + outerTransform + "\"", count);
+        fillProjectMaps(fp, count.length() > 0 ? count[0] : 0);
+    }
     MStringArray targetUndo;
     MIntArray targetIds;
     if (addFatTargets(targetUndo, fp, targetTransforms) == MS::kSuccess)
@@ -2992,6 +3033,11 @@ MStatus projectModelledFatInner(MStringArray& undoCmds, const MString& fatOrMesh
     if (solverXform.length() > 0)
         melExec(MString("connectAttr -f \"") + solverXform + ".startFrame\" \"" + fp + ".startFrame\";");
     melExec(MString("connectAttr -f \"") + sourceShape + ".outMesh\" \"" + fp + ".iSource\";");
+    {
+        MIntArray count;
+        MGlobal::executeCommand(MString("polyEvaluate -vertex \"") + sourceXform + "\"", count);
+        fillProjectMaps(fp, count.length() > 0 ? count[0] : 0);
+    }
     MStringArray targetUndo;
     MIntArray targetIds;
     if (addFatTargets(targetUndo, fp, targetTransforms) == MS::kSuccess)

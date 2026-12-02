@@ -1596,64 +1596,6 @@ MStatus FemCommand::doFatCreateInner(const MArgDatabase& adb)
 // copy of any mesh, the border kept. The light topology, anchors and lifts are stored on the tRetopo (modifier: undoable).
 // -----------------------------------------------------------------------
 
-// Painted maps of a tFatProject rewritten for the inner topology (the tRetopo of the fat) (docs/theory/fat.rst): the maps
-// of the last compute at the projection resolution, through the light anchors (retopo) or as they are. Unpainted maps
-// are left. Returns the number of maps written.
-// resetSize > 0: a painted map that cannot be carried (of another size, from an older topology) is reset to its neutral
-// value on resetSize vertices, so that it can be painted again (Artisan keeps the length of the array it paints)
-static int carryFatMapsToInner(MDGModifier& mod, const MFnDependencyNode& fn, const TFatProjectNode* node,
-                               const MIntArray& anchors, const MDoubleArray& weights, const oz_geom_loader::RetopoApi* rt,
-                               int resetSize = 0)
-{
-    static const char* kMaps[4] = {"depthMap", "tensionMap", "offsetMap", "relaxMap"};
-    static const double kNeutral[4] = {0.0, 0.0, 1.0, 1.0};
-    const bool retopo = anchors.length() > 0;
-    if (retopo && (!rt || weights.length() != anchors.length())) return 0;
-    const unsigned int nOut = anchors.length() / 3;
-    std::vector<int> a(anchors.length());
-    for (unsigned int i = 0; i < anchors.length(); ++i) a[i] = anchors[i];
-    std::vector<double> w(weights.length());
-    for (unsigned int i = 0; i < weights.length(); ++i) w[i] = weights[i];
-    int written = 0;
-    for (int k = 0; k < 4; ++k)
-    {
-        const std::vector<float>& proj = node->projectionMap(k);
-        if (proj.empty())
-        {
-            MPlug plug = fn.findPlug(kMaps[k], false);
-            MObject cur = plug.asMObject();
-            const unsigned int len = cur.isNull() ? 0 : MFnDoubleArrayData(cur).length();
-            if (resetSize <= 0 || len == 0 || len == (unsigned int)resetSize) continue;
-            MFnDoubleArrayData fd;
-            MObject data = fd.create(MDoubleArray((unsigned int)resetSize, kNeutral[k]));
-            mod.newPlugValue(plug, data);
-            MGlobal::displayWarning(MString("[fem] ") + fn.name() + "." + kMaps[k] + " had " + (int)len
-                                    + " values for " + resetSize + " inner vertices: reset to " + kNeutral[k]
-                                    + ", paint it again");
-            ++written;
-            continue;
-        }
-        bool valid = true;
-        for (size_t i = 0; retopo && valid && i < a.size(); ++i) valid = a[i] >= 0 && a[i] < (int)proj.size();
-        if (!valid) continue;
-        MDoubleArray values;
-        if (retopo)
-        {
-            const std::vector<double> src(proj.begin(), proj.end());
-            std::vector<double> out(nOut);
-            rt->anchor_interpolate(a.data(), w.data(), (int)nOut, src.data(), 1, out.data());
-            values = MDoubleArray(out.data(), nOut);
-        }
-        else
-            for (float v : proj) values.append(v);
-        MFnDoubleArrayData fd;
-        MObject data = fd.create(values);
-        mod.newPlugValue(fn.findPlug(kMaps[k], false), data);
-        ++written;
-    }
-    return written;
-}
-
 namespace
 {
     // setAttr of an int / double array by MEL (a tRetopo created in this command: its undo deletes the node)
@@ -1759,26 +1701,57 @@ MStatus FemCommand::doRetopo(const MArgDatabase& adb, int mode, bool fatAlias)
     auto* node = dynamic_cast<TRetopoNode*>(fnRt.userNode());
     if (!node) return MS::kFailure;
     std::unique_ptr<MFnDependencyNode> fnFp;
-    TFatProjectNode* fatNode = nullptr;
-    if (dst.fp.length() > 0 && nodeOf(dst.fp, fpObj))
-    {
-        fnFp.reset(new MFnDependencyNode(fpObj));
-        fatNode = dynamic_cast<TFatProjectNode*>(fnFp->userNode());
-    }
+    if (dst.fp.length() > 0 && nodeOf(dst.fp, fpObj)) fnFp.reset(new MFnDependencyNode(fpObj));
     auto lightCount = [&]() {
         MObject mesh = fnRt.findPlug("outMesh", false).asMObject();
         return mesh.isNull() || !mesh.hasFn(MFn::kMesh) ? 0 : MFnMesh(mesh).numVertices();
     };
-    // also brings the maps of the last compute of the fat up to date
-    if (fnFp) fnFp->findPlug("oMesh", false).asMObject();
     const int before = lightCount();
-    const auto* rtApi = oz_geom_loader::retopo((OzBackend)fnRt.findPlug("computeBackend", false).asShort());
 
     // The inner is a part of the sim mesh of its fat: its old state is kept to carry the maps of the sim mesh stack
     MString outerXformUnused, innerXform;
     if (fnFp) fem_builder::fatProjectMeshesPublic(dst.fp, outerXformUnused, innerXform);
     const fem_builder::PartSnapshot partSnap = innerXform.length() > 0 ? fem_builder::snapshotPartOfSource(innerXform)
                                                                        : fem_builder::PartSnapshot();
+
+    if (remove)
+    {
+        // The node goes (as a delete of it): the stack, the inner rest and the maps at the projection resolution come back, in the
+        // modifier of the command (one undo)
+        if (fnRt.isLocked()) fnRt.setLocked(false);
+        const MString rtName = fnRt.name();
+        TRetopoNode::unwire(rtObj, *m_dgMod);
+        MStatus s = m_dgMod->doIt();
+        if (s == MS::kSuccess)
+        {
+            m_dgMod->deleteNode(rtObj);
+            s = m_dgMod->doIt();
+        }
+        if (s != MS::kSuccess)
+        {
+            MGlobal::displayError(MString("[fem] ") + flag + ": " + rtName + " could not be deleted");
+            return s;
+        }
+        m_hasDgMod = true;
+        int after = 0;
+        if (fnFp)
+        {
+            MObject mesh = fnFp->findPlug("oMesh", false).asMObject();
+            after = mesh.isNull() || !mesh.hasFn(MFn::kMesh) ? 0 : MFnMesh(mesh).numVertices();
+        }
+        if (partSnap.tpart.length() > 0 && after > 0 && after != partSnap.count)
+            fem_builder::remapPartMaps(partSnap, after, m_undoCmds);
+        MGlobal::displayInfo(MString("[fem] ") + flag + ": " + rtName + " deleted" + (after > 0 ? MString(", the inner is back to ") + after
+                             + " vertices" : MString()));
+        FEM_LOG(std::string("[fem] ") + flag + " " + rtName.asChar() + ": deleted");
+        if (before != after && after > 0)
+            MGlobal::displayWarning(MString("[fem] ") + flag + ": the inner went from " + before + " to " + after
+                                    + (partSnap.tpart.length() > 0 ? " vertices: the maps of the sim mesh were carried by closest vertex"
+                                                                   : " vertices: repaint (or transfer) the inner maps (attachments, materials)")
+                                    + ". Cuts given with inner edges must be selected again on the new inner.");
+        setResult(after);
+        return MS::kSuccess;
+    }
 
     MObject faces, anchors, weights, lifts;
     std::string report;
@@ -1842,15 +1815,6 @@ MStatus FemCommand::doRetopo(const MArgDatabase& adb, int mode, bool fatAlias)
         lifts = fd.create(l);
         report = std::string("mirrored from ") + src.rt.asChar() + " (" + std::to_string(a.length() / 3) + " vertices)";
     }
-    else if (remove)
-    {
-        MFnIntArrayData fi;
-        MFnDoubleArrayData fd;
-        faces = fi.create(MIntArray());
-        anchors = fi.create(MIntArray());
-        weights = fd.create(MDoubleArray());
-        lifts = fd.create(MDoubleArray());
-    }
     else if (node->buildRetopo(faces, anchors, weights, lifts, report) != MS::kSuccess)
     {
         MGlobal::displayError(MString("[fem] ") + flag + ": " + dst.rt + ": " + report.c_str());
@@ -1860,33 +1824,41 @@ MStatus FemCommand::doRetopo(const MArgDatabase& adb, int mode, bool fatAlias)
     // A mesh shape fed by the light mesh keeps its old faces when only the incoming topology changes (561 points on 1680 old
     // faces, then a crash downstream): every consumer is reconnected around the change. The undo runs the steps backwards, so
     // the values are restored before the reconnection as well.
-    MPlug outMesh = fnRt.findPlug("outMesh", false);
-    MPlugArray dests;
-    outMesh.connectedTo(dests, false, true);
+    std::vector<std::pair<MPlug, MPlug>> consumers;
+    for (const MPlug& from : {fnRt.findPlug("outMesh", false), fnRt.findPlug("outputGeometry", false).elementByLogicalIndex(0)})
+    {
+        MPlugArray dests;
+        from.connectedTo(dests, false, true);
+        for (unsigned int i = 0; i < dests.length(); ++i) consumers.push_back({from, dests[i]});
+    }
     int carried = 0;
     if (dst.melCreated)
     {
         // a tRetopo created by this command: its undo deletes it, nothing to restore
-        for (unsigned int i = 0; i < dests.length(); ++i) MGlobal::executeCommand(MString("disconnectAttr \"") + outMesh.name() + "\" \"" + dests[i].name() + "\";");
+        for (const auto& c : consumers) MGlobal::executeCommand(MString("disconnectAttr \"") + c.first.name() + "\" \"" + c.second.name() + "\";");
         MGlobal::executeCommand(arraySetCmd(fnRt.name() + ".retopoFaces", MFnIntArrayData(faces).array()));
         MGlobal::executeCommand(arraySetCmd(fnRt.name() + ".retopoAnchors", MFnIntArrayData(anchors).array()));
         MGlobal::executeCommand(arraySetCmd(fnRt.name() + ".retopoWeights", MFnDoubleArrayData(weights).array()));
         MGlobal::executeCommand(arraySetCmd(fnRt.name() + ".retopoLifts", MFnDoubleArrayData(lifts).array()));
-        for (unsigned int i = 0; i < dests.length(); ++i) MGlobal::executeCommand(MString("connectAttr \"") + outMesh.name() + "\" \"" + dests[i].name() + "\";");
+        for (const auto& c : consumers) MGlobal::executeCommand(MString("connectAttr \"") + c.first.name() + "\" \"" + c.second.name() + "\";");
         m_hasDgMod = false;
     }
     else
     {
-        for (unsigned int i = 0; i < dests.length(); ++i) m_dgMod->disconnect(outMesh, dests[i]);
+        for (const auto& c : consumers) m_dgMod->disconnect(c.first, c.second);
         m_dgMod->newPlugValue(fnRt.findPlug(TRetopoNode::aFaces, false), faces);
         m_dgMod->newPlugValue(fnRt.findPlug(TRetopoNode::aAnchors, false), anchors);
         m_dgMod->newPlugValue(fnRt.findPlug(TRetopoNode::aWeights, false), weights);
         m_dgMod->newPlugValue(fnRt.findPlug(TRetopoNode::aLifts, false), lifts);
-        // the painted maps of the fat follow the inner to its new topology
-        if (fnFp && fatNode)
-            carried = carryFatMapsToInner(*m_dgMod, *fnFp, fatNode, MFnIntArrayData(anchors).array(),
-                                          MFnDoubleArrayData(weights).array(), rtApi);
-        for (unsigned int i = 0; i < dests.length(); ++i) m_dgMod->connect(outMesh, dests[i]);
+        // the maps of the node before (its current values, at its resolution) are painted on the light mesh now: carried to the new
+        // topology and driven back from the tRetopo
+        {
+            std::string mapWarning;
+            carried = TRetopoNode::adoptMaps(*m_dgMod, rtObj, MFnIntArrayData(anchors).array(), MFnDoubleArrayData(weights).array(),
+                                             mapWarning);
+            if (!mapWarning.empty()) MGlobal::displayWarning(MString("[fem] ") + flag + ":" + mapWarning.c_str());
+        }
+        for (const auto& c : consumers) m_dgMod->connect(c.first, c.second);
         MStatus s = m_dgMod->doIt();
         if (s != MS::kSuccess) return s;
         m_hasDgMod = true;

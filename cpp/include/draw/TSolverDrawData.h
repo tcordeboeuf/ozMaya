@@ -65,18 +65,6 @@ struct TSolverDrawData : public MUserData
     std::vector<MPoint> mapPoints;
     std::vector<MColor> mapColors;
 
-    // Projected fats (tFatProject.drawMode / drawLines), read live in prepareDrawData.
-    // fatPointColors[k]: per vertex colour of draw.fatSurfaces[k], empty = the side colour.
-    std::vector<std::vector<MColor>> fatPointColors;
-    struct FatProjectLines
-    {
-        std::string body;                 // transform of the fat body (DrawFatSurface::transform_name)
-        std::string innerLeaf, outerLeaf; // transforms of the inner / outer mesh (selection filter)
-        std::vector<MPoint> pts;          // 2 per vertex, outer then inner
-        std::vector<MColor> cols;         // 2 per vertex
-    };
-    std::vector<FatProjectLines> fatProjectLines;
-
     // Colours of the VP2 part only (the walk colours live in style)
     MColor rivetColor       = MColor(1.f, 0.1f, 0.1f, 1.f);
     MColor fatOuterColor    = MColor(1.f, 0.85f, 0.3f, 1.f);

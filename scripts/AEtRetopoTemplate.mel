@@ -1,10 +1,11 @@
-// Attribute Editor of tRetopo: the light copy of a mesh, topology frozen (fem -retopo computes it, the node replays it).
+// Attribute Editor of tRetopo: the light copy of a mesh, topology frozen (fem -retopo computes it, the node replays it). A deformer
+// after the tFatProject: deleting it (Remove Retopo, or delete) puts the projection and its maps back.
 global proc AEtRetopoButtonsNew(string $plug)
 {
     string $node = `plugNode $plug`;
     rowLayout -numberOfColumns 2 -columnWidth2 150 150;
         button -label "Compute Retopo" -command ("fem -retopo \"" + $node + "\"") AEtRetopoCompute;
-        button -label "Clear Retopo" -command ("fem -retopoRemove \"" + $node + "\"") AEtRetopoClear;
+        button -label "Remove Retopo" -command ("fem -retopoRemove \"" + $node + "\"") AEtRetopoClear;
     setParent ..;
 }
 
@@ -13,6 +14,61 @@ global proc AEtRetopoButtonsReplace(string $plug)
     string $node = `plugNode $plug`;
     button -edit -command ("fem -retopo \"" + $node + "\"") AEtRetopoCompute;
     button -edit -command ("fem -retopoRemove \"" + $node + "\"") AEtRetopoClear;
+}
+
+// One map row of the light mesh: state (painted or not, values, range), Paint / Clear. The map drives the one of the node before.
+global proc string AEtRetopoMapState(string $plug)
+{
+    float $values[] = `getAttr $plug`;
+    int $n = size($values);
+    int $painted = 0;
+    for ($v in $values) if (abs($v - 1.0) > 1e-6) { $painted = 1; break; }
+    if ($n == 0 || !$painted) return "not painted (1 everywhere)";
+    float $lo = $values[0];
+    float $hi = $values[0];
+    for ($v in $values)
+    {
+        if ($v < $lo) $lo = $v;
+        if ($v > $hi) $hi = $v;
+    }
+    return ("PAINTED: " + $n + " values, " + $lo + " .. " + $hi);
+}
+
+global proc AEtRetopoMapRefresh(string $plug)
+{
+    string $ctrl = "AEtRetopoMapState_" + `plugAttr $plug`;
+    if (!`text -exists $ctrl`) return;
+    string $state = AEtRetopoMapState($plug);
+    text -edit -label $state -font (startsWith($state, "PAINTED") ? "boldLabelFont" : "obliqueLabelFont") $ctrl;
+}
+
+global proc AEtRetopoMapNew(string $plug)
+{
+    string $attr = `plugAttr $plug`;
+    string $labels[] = {"Depth Map", "Tension Map", "Offset Map", "Relax Map"};
+    string $names[] = {"depthMap", "tensionMap", "offsetMap", "relaxMap"};
+    string $label = $attr;
+    for ($i = 0; $i < 4; ++$i) if ($names[$i] == $attr) $label = $labels[$i];
+    rowLayout -numberOfColumns 4 -columnWidth4 145 190 55 55 -adjustableColumn 2 -columnAttach4 "right" "left" "both" "both"
+              -columnOffset4 4 6 2 2 ("AEtRetopoMapRow_" + $attr);
+        text -label $label;
+        text -label "" -align "left" ("AEtRetopoMapState_" + $attr);
+        button -label "Paint" ("AEtRetopoMapPaint_" + $attr);
+        button -label "Clear" ("AEtRetopoMapClear_" + $attr);
+    setParent ..;
+    AEtRetopoMapReplace $plug;
+}
+
+global proc AEtRetopoMapReplace(string $plug)
+{
+    string $node = `plugNode $plug`;
+    string $attr = `plugAttr $plug`;
+    button -edit -command ("python(\"from oz_maya.tools import fem_actions; fem_actions.paint_retopo_map('" + $attr + "', '" + $node
+                           + "')\")") ("AEtRetopoMapPaint_" + $attr);
+    button -edit -command ("python(\"from oz_maya.tools import fem_actions; fem_actions.clear_retopo_map('" + $attr + "', '" + $node
+                           + "')\"); AEtRetopoMapRefresh \"" + $plug + "\";") ("AEtRetopoMapClear_" + $attr);
+    AEtRetopoMapRefresh $plug;
+    scriptJob -parent ("AEtRetopoMapRow_" + $attr) -replacePrevious -attributeChange $plug ("AEtRetopoMapRefresh \"" + $plug + "\"");
 }
 
 global proc AEtRetopoTemplate(string $nodeName)
@@ -29,6 +85,14 @@ global proc AEtRetopoTemplate(string $nodeName)
             editorTemplate -addControl "retopoSymmetryTolerance";
             editorTemplate -addControl "reverseNormals";
             editorTemplate -addControl "computeBackend";
+        editorTemplate -endLayout;
+        // The maps of the node before (a tFatProject), painted on the light mesh: they drive its maps, and go back to it when the
+        // tRetopo is deleted (their envelopes are on the node before)
+        editorTemplate -beginLayout "Maps (painted on the light mesh)" -collapse 0;
+            editorTemplate -callCustom "AEtRetopoMapNew" "AEtRetopoMapReplace" "depthMap";
+            editorTemplate -callCustom "AEtRetopoMapNew" "AEtRetopoMapReplace" "tensionMap";
+            editorTemplate -callCustom "AEtRetopoMapNew" "AEtRetopoMapReplace" "offsetMap";
+            editorTemplate -callCustom "AEtRetopoMapNew" "AEtRetopoMapReplace" "relaxMap";
         editorTemplate -endLayout;
         // Sculpt (fem -fatExtract / -fatSculpt / -fatSculptRemove): a mesh of the light topology applied after the retopo. replace:
         // lerp(light mesh, sculpt, weight); offset: the sculpt corrections follow a change of the input or of the settings. Each
@@ -53,9 +117,13 @@ global proc AEtRetopoTemplate(string $nodeName)
         editorTemplate -suppress "inLiftLimit";
         editorTemplate -suppress "inHitKind";
         editorTemplate -suppress "outMesh";
-        editorTemplate -suppress "oMapIdx";
-        editorTemplate -suppress "oMapWeights";
-        editorTemplate -suppress "oMapCount";
+        editorTemplate -suppress "input";
+        editorTemplate -suppress "oDepthMap";
+        editorTemplate -suppress "oTensionMap";
+        editorTemplate -suppress "oOffsetMap";
+        editorTemplate -suppress "oRelaxMap";
+        editorTemplate -suppress "outputGeometry";
+        editorTemplate -suppress "envelope";
         AEdependNodeTemplate $nodeName;
         editorTemplate -addExtraControls;
     editorTemplate -endScrollLayout;

@@ -6,6 +6,7 @@
 #include <maya/MString.h>
 #include <maya/MPlugArray.h>
 #include <maya/MMessage.h>
+#include <maya/MNodeMessage.h>
 #include <maya/MIntArray.h>
 #include <maya/MDoubleArray.h>
 #include <maya/MTime.h>
@@ -68,20 +69,26 @@ public:
     // Settings (cm)
     static MObject  aProjectionMode;         // projectionMode / pjm  closest / ray
     static MObject  aMaxDistance;            // maxDistance / mxd  0 = auto
-    static MObject  aOffset;                 // offset / ofs
     static MObject  aMinThickness;           // minThickness / mth
     // Targets farther than this from the outer bounding box are left out (cm; 0 = auto: maxDistance, else 2 x the
     // last resolved max distance, at least 5 % of the outer diagonal; 25 % before the first projection)
     static MObject  aSearchRadius;           // searchRadius / srd
     static MObject  aNormalSmoothIterations; // normalSmoothIterations / nsi
     static MObject  aSmoothIterations;       // smoothIterations / smi
-    static MObject  aSmoothStrength;         // smoothStrength / sms
 
-    // Paintable per-vertex maps of the generated inner (empty = 1 / 0 / 1 / 1)
+    // Paintable per-vertex maps of the generated inner (empty = 0 / 0 / 1 / 1), one value per projected vertex. With a tRetopo after
+    // the node, the maps are painted on the tRetopo (light mesh) and drive these (docs/theory/fat.rst "Retopo").
     static MObject  aDepthMap;               // depthMap / dpm
     static MObject  aTensionMap;             // tensionMap / tnm
     static MObject  aOffsetMap;              // offsetMap / ofm
     static MObject  aRelaxMap;               // relaxMap / rlm  multiplier of the relax step (0 = raw projection)
+    // The envelopes are the only amounts of the maps (docs/theory/fat.rst "Maps"): effect = envelope x map, a map is 1 where unpainted
+    // (painted 0 where the effect is not wanted, clamped to [0, 1]); envelope 0 (default) = no effect. Depth, tension, relax: a weight
+    // clamped to 1 (an envelope above 1 saturates the partly painted zones); offset: cm above the targets.
+    static MObject  aDepthEnvelope;          // depthEnvelope / dpe
+    static MObject  aTensionEnvelope;        // tensionEnvelope / tne
+    static MObject  aOffsetEnvelope;         // offsetEnvelope / ofe
+    static MObject  aRelaxEnvelope;          // relaxEnvelope / rle
 
     // Inner orientation: on (default) = faces reversed, normals towards the targets like the modelled inners (the
     // normals of the fat volume point out of it); off = the outer orientation
@@ -92,22 +99,8 @@ public:
     static MObject  aSource;                 // iSource / isr  <- <inner>_fatSource.outMesh (inner object space)
     static MObject  aSourceMatrix;           // sourceMatrix / srm  world matrix of the inner, captured at rest
 
-    // Maps painted on a lighter inner (a tRetopo downstream, docs/theory/fat.rst "Retopo"): the closest point map of the tRetopo
-    // (3 light vertices + weights per projected vertex, built at rest) brings them back to the projection resolution. Connected from
-    // tRetopo.oMapIdx / oMapWeights / oMapCount, empty = the maps are painted on the projection itself.
-    static MObject  aMapIdx;                 // iMapIdx / imi  intArray
-    static MObject  aMapWeights;             // iMapWeights / imw  doubleArray
-    static MObject  aMapCount;               // iMapCount / imc  light vertex count of the map
-
     // The outer at rest in world cm (input[0] x outerRestMatrix), false when not connected
     bool outerRestPositions(std::vector<float>& out) const;
-    // Map k (0 depth, 1 tension, 2 offset, 3 relax) at the projection resolution (outer, or source vertices) used by
-    // the last compute, empty when unpainted: carried to a new inner topology by fem -fatRetopo
-    const std::vector<float>& projectionMap(int k) const { return m_projMaps[k]; }
-
-    // Display in the solver draw (tSolverDraw, fat selected), read by TSolverDrawOverride, no effect on the outputs
-    static MObject  aDrawMode;               // drawMode / dwm  side colours / projection kind / thickness / target
-    static MObject  aDrawLines;              // drawLines / dwl  outer -> inner segment per vertex
 
     // Compute backend of the Oz geometry DLLs (projection, map transfer, pull-back): cpu (default, bit-identical
     // reference) / gpu (the GPU variant when available, else the CPU with a warning) / auto (docs/theory/fat.rst)
@@ -125,13 +118,19 @@ public:
     static MObject  aOutOverlapCount;        // oOverlapCount / ooc  outer vertices inside a target
     static MObject  aOutTargetHits;          // oTargetHits / oth2  ray / closest vertices per iTarget logical index
 
+    // Channel box: the settings a mode does not use are hidden (recompute off: every setting; source mode: reverseNormals;
+    // smoothIterations 0: smoothStrength). The Attribute Editor dims the same ones (AEtFatProjectTemplate.mel).
+    void updateChannelBox();
+
 private:
     MStatus computeProjection(MDataBlock& data);
     static void onTimeChange(MTime& time, void* clientData);
+    static void onAttributeChanged(MNodeMessage::AttributeMessage msg, MPlug& plug, MPlug& other, void* clientData);
 
     // Change held while the simulation runs, applied back at the start frame
     bool         m_pending = false;
     MCallbackId  m_timeCallback = 0;
+    MCallbackId  m_attrCallback = 0;
     // Last warning emitted (each distinct warning once)
     std::string m_lastWarning;
 
@@ -146,6 +145,4 @@ private:
     std::vector<int>   m_tTris, m_tMesh;
     int                m_nTargets = 0, m_nTargetsSkipped = 0;
     double             m_lastMaxDistance = 0.0;   // resolved by the last projection (auto search radius)
-    // Maps at the projection resolution of the last compute (see projectionMap)
-    std::vector<float> m_projMaps[4];
 };

@@ -429,16 +429,6 @@ struct OldDrawData : public MUserData
     };
     std::vector<RivetDraw> rivets;
 
-    std::vector<std::vector<MColor>> fatPointColors;
-    struct FatProjectLines
-    {
-        std::string body;
-        std::string innerLeaf, outerLeaf;
-        std::vector<MPoint> pts;
-        std::vector<MColor> cols;
-    };
-    std::vector<FatProjectLines> fatProjectLines;
-
     MColor tetColor         = MColor(0.2f, 0.8f, 1.f, 0.7f);
     MColor cutColor         = MColor(1.f, 0.2f, 0.6f, 1.f);
     MColor boneColor        = MColor(0.8f, 0.8f, 0.8f, 0.25f);
@@ -536,17 +526,6 @@ static TSolverDrawData toNew(const OldDrawData& o)
         nr.node_name = rd.node_name;
         nr.seg = rd.seg;
         n.rivets.push_back(nr);
-    }
-    n.fatPointColors = o.fatPointColors;
-    for (const auto& fl : o.fatProjectLines)
-    {
-        TSolverDrawData::FatProjectLines nf;
-        nf.body = fl.body;
-        nf.innerLeaf = fl.innerLeaf;
-        nf.outerLeaf = fl.outerLeaf;
-        nf.pts = fl.pts;
-        nf.cols = fl.cols;
-        n.fatProjectLines.push_back(nf);
     }
     n.showAll = o.showAll;
     n.selectedTransforms = o.selectedTransforms;
@@ -945,53 +924,6 @@ static void old_addUIDrawables(MHWRender::MUIDrawManager& dm,
         }
     }
 
-    // --- 6. Projected fat (tFatProject.drawMode / drawLines): the fat surfaces coloured per vertex (kind, thickness or
-    //        target), grey behind a clip plane, and the outer -> inner segments. The fat has no draw of its own: its sim
-    //        mesh shows both surfaces ---
-    if (!dd->draw.fatSurfaces.empty())
-    {
-        MPointArray dots;
-        MColorArray cols;
-        for (size_t k = 0; k < dd->draw.fatSurfaces.size(); ++k)
-        {
-            const auto& fs = dd->draw.fatSurfaces[k];
-            const int nV = (int)fs.verts.size() / 3;
-            if (k >= dd->fatPointColors.size() || (int)dd->fatPointColors[k].size() != nV) continue;   // not coloured
-            // visible when the fat body or any of its surfaces (inner / outer transform) is selected
-            if (!showAll && !selTransforms.count(fs.transform_name) && !fatBodiesSelected.count(fs.transform_name)) continue;
-            std::vector<char> clipped((size_t)nV, 0);
-            for (int c : fs.clipped) if (c >= 0 && c < nV) clipped[(size_t)c] = 1;
-            const std::vector<MColor>& pc = dd->fatPointColors[k];
-            for (int i = 0; i < nV; ++i)
-            {
-                dots.append(MPoint(fs.verts[i * 3], fs.verts[i * 3 + 1], fs.verts[i * 3 + 2]));
-                cols.append(clipped[(size_t)i] ? dd->fatClippedColor : pc[(size_t)i]);
-            }
-        }
-        if (dots.length())
-        {
-            dm.setPointSize(3.f * th);
-            dm.mesh(MHWRender::MUIDrawManager::kPoints, dots, nullptr, &cols);
-        }
-        // projected fat: outer -> inner segment per vertex (tFatProject.drawLines)
-        MPointArray segs;
-        MColorArray segCols;
-        for (const auto& fl : dd->fatProjectLines)
-        {
-            if (!showAll && !selTransforms.count(fl.body) && !fatBodiesSelected.count(fl.body)) continue;
-            for (size_t i = 0; i < fl.pts.size(); ++i)
-            {
-                segs.append(fl.pts[i]);
-                segCols.append(fl.cols[i]);
-            }
-        }
-        if (segs.length())
-        {
-            dm.setLineWidth(1.f * th);
-            dm.mesh(MHWRender::MUIDrawManager::kLines, segs, nullptr, &segCols);
-        }
-    }
-
     dm.endDrawable();
 }
 } // namespace old_vp2
@@ -1218,31 +1150,6 @@ static void genData(Rng& r, OldDrawData& dd)
             for (int c = 0; c < 3; ++c) rd.seg[3 + c] = rd.seg[c] + r.f(-0.5f, 0.5f);   // short: n = 3
         dd.rivets.push_back(rd);
     }
-    // fatPointColors: per surface, right size or wrong; the list itself sometimes shorter
-    {
-        size_t n = dd.draw.fatSurfaces.size();
-        if (r.b(15) && n) n = (size_t)r.i(0, (int)n - 1);
-        dd.fatPointColors.resize(n);
-        for (size_t k = 0; k < n; ++k)
-        {
-            const int nV = (int)dd.draw.fatSurfaces[k].verts.size() / 3;
-            const int len = r.b(80) ? nV : (r.b(50) ? 0 : nV + r.i(1, 2));
-            for (int i = 0; i < len; ++i) dd.fatPointColors[k].push_back(rcol(r));
-        }
-    }
-    for (int k = r.i(0, 2); k > 0; --k)
-    {
-        OldDrawData::FatProjectLines fl;
-        fl.body = r.pick(kXforms);
-        fl.innerLeaf = r.pick(kXforms);
-        fl.outerLeaf = r.pick(kXforms);
-        for (int i = 2 * r.i(0, 4); i > 0; --i)
-        {
-            fl.pts.push_back(MPoint(coord(r), coord(r), coord(r)));
-            fl.cols.push_back(rcol(r));
-        }
-        dd.fatProjectLines.push_back(fl);
-    }
     dd.tetColor = rcol(r);
     dd.cutColor = rcol(r);
     dd.boneColor = rcol(r);
@@ -1290,7 +1197,7 @@ static std::string caseSummary(const OldDrawData& dd)
     os << "valid=" << d.valid << " tets=" << d.tetMeshes.size() << " cuts=" << d.cutEdges.size()
        << " bones=" << d.boneMeshes.size() << " attach=" << d.attachLines.size() << " attachShown=" << dd.attachShown.size()
        << " contacts=" << d.contactPoints.size() << " fibers=" << d.fiberSegments.size() << "/" << d.fiberPoints.size()
-       << " fat=" << d.fatSurfaces.size() << " rivets=" << dd.rivets.size() << " fatLines=" << dd.fatProjectLines.size()
+       << " fat=" << d.fatSurfaces.size() << " rivets=" << dd.rivets.size()
        << " | show tets/att/bones/coll/fib/riv/cuts=" << dd.showTets << dd.showAttachments << dd.showBones << dd.showCollisions
        << dd.showFibers << dd.showRivets << dd.showCuts << " th=" << dd.thickness << " showAll=" << dd.showAll
        << " selT=" << dd.selectedTransforms.size() << " selN=" << dd.selectedNodes.size()
@@ -1386,10 +1293,9 @@ static size_t walkOffset(const OldDrawData& dd)
 }
 
 // Edge paths reached by a passing case (a run that never reaches a path proves nothing about it)
-static void edgeCoverage(const OldDrawData& dd, const std::vector<VpEv>& vp, size_t walkEnd)
+static void edgeCoverage(const OldDrawData& dd, const std::vector<VpEv>& vp)
 {
     if (walkOffset(dd) > 6) cov("rivets drawn");
-    if (walkEnd + 1 < vp.size()) cov("section 6 fat drawn");
     for (const VpEv& e : vp)
         if (e.op == VpEv::Mesh && e.pts.empty()) { cov("empty mesh batch"); break; }
     const DrawOutput& d = dd.draw;
@@ -1459,9 +1365,9 @@ static void runCase(const std::string& label, OldDrawData& dd)
             fail(label, "VP2 stream does not end with endDrawable");
             ok = false;
         }
-        if (ok && !wr.reachedEnd && off + conv.size() + 1 != b.ev.size())
+        if (ok && off + conv.size() + 1 != b.ev.size())
         {
-            fail(label, "walk stopped at a gate but the VP2 stream draws after it (section 6 without the walk end)");
+            fail(label, "the VP2 stream draws after the walk");
             ok = false;
         }
         if (ok)
@@ -1477,7 +1383,7 @@ static void runCase(const std::string& label, OldDrawData& dd)
                 cov(std::string(OzDrawRecorder::categoryName((OzDrawCategory)kv.first.first)) + " "
                     + OzDrawRecorder::primName((OzPrim)kv.first.second));
             if (!wr.fatBodiesSelected.empty()) cov("fat bodies selected");
-            edgeCoverage(dd, b.ev, off + conv.size());
+            edgeCoverage(dd, b.ev);
         }
     }
     if (ok)
@@ -1528,9 +1434,6 @@ static void fixedCases()
         dd.showAll = true;
         dd.showTets = dd.showAttachments = dd.showBones = dd.showCollisions = dd.showFibers = dd.showRivets = dd.showCuts = true;
         dd.attachShown.assign(dd.draw.attachLines.size(), (char)1);
-        dd.fatPointColors.resize(dd.draw.fatSurfaces.size());
-        for (size_t k = 0; k < dd.draw.fatSurfaces.size(); ++k)
-            dd.fatPointColors[k].assign(dd.draw.fatSurfaces[k].verts.size() / 3, MColor(0.3f, 0.6f, 0.9f, 1.f));
         runCase("fixed everything shown " + std::to_string(s), dd);
     }
     {   // only attachments shown by attachShown (nothing selected)
@@ -1582,7 +1485,7 @@ int main(int argc, char** argv)
             "attach dots: length in ]1e-6, 1e-5[", "attach off", "attach off alpha 0", "attachments lines", "attachments points", "bones lines",
             "bones triangles", "cases with > 1 mesh", "collisions by length", "collisions lines", "collisions points", "cuts lines",
             "empty mesh batch", "fat bodies selected", "fiber off", "fiber rest above tone", "fiber rest below tone", "fiber rest n >= 1",
-            "fibers lines", "fibers points", "rivets drawn", "section 6 fat drawn", "selectable attachments", "subset empty", "subset kept", "tets lines", "tets points", "walk reached end",
+            "fibers lines", "fibers points", "rivets drawn", "selectable attachments", "subset empty", "subset kept", "tets lines", "tets points", "walk reached end",
             "walk stopped at a gate" };
         for (const char* k : kRequired) if (g_cov[k] <= 0) fail("coverage", std::string(k) + " never reached (tune the generator)");
     }

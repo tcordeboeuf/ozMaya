@@ -21,14 +21,11 @@
 #include <maya/MItDependencyNodes.h>
 #include <maya/MFnDoubleArrayData.h>
 #include <maya/MPlugArray.h>
-#include <maya/MFnIntArrayData.h>
 #include <maya/MIntArray.h>
-#include <maya/MDoubleArray.h>
 #include <maya/MUintArray.h>
 #include <algorithm>
 #include <cmath>
 #include <map>
-#include <maya/MVector.h>
 #include <maya/MRampAttribute.h>
 #include <maya/MFnSet.h>
 #include <maya/MStringArray.h>
@@ -54,8 +51,6 @@
 //   tets        -> tm.node_name in selectedNodes OR tm.transform_name in selectedTransforms
 //   bones       -> bd.node_name in selectedNodes OR bd.transform_name in selectedTransforms
 //   attachments -> al.node_name in selectedNodes OR (al.dst_transform OR al.src_transform) in selectedTransforms
-
-static void prepareFatProjectDraw(TSolverDrawData* dd);   // projected fats, defined before addUIDrawables
 
 // Transforms of the meshes feeding a payload chain node (tGeo -> tTissue / tCloth -> tTets -> tMaterial -> tFiber /
 // tRestShape): walks the inputs upstream through the chain nodes only (message plugs skipped: a subtissue does not
@@ -642,35 +637,6 @@ static void prepareDrawData(const MDagPath& objPath, const MHWRender::MFrameCont
             bd.verts[i*3+2] = (float)pts[i].z;
         }
     }
-
-    // Fat surfaces: the deformed inner / outer meshes, live (tEmbedder output), for the fat bodies section 6 shows (selected
-    // directly or through one of their surfaces, as in the walk); the others stay empty
-    std::set<std::string> fatBodiesSelected;
-    for (const auto& fs : dd->draw.fatSurfaces)
-        if (dd->selectedTransforms.count(fs.dag_path.substr(fs.dag_path.find_last_of('|') + 1)))
-            fatBodiesSelected.insert(fs.transform_name);
-    for (auto& fs : dd->draw.fatSurfaces)
-    {
-        fs.verts.clear();
-        if (!dd->showAll && !dd->selectedTransforms.count(fs.transform_name) && !fatBodiesSelected.count(fs.transform_name))
-            continue;
-        MSelectionList sel;
-        MDagPath dp;
-        if (sel.add(fs.dag_path.c_str()) != MS::kSuccess || sel.getDagPath(0, dp) != MS::kSuccess) continue;
-        if (dp.extendToShape() != MS::kSuccess) continue;
-        MPointArray pts;
-        if (MFnMesh(dp).getPoints(pts, MSpace::kWorld) != MS::kSuccess) continue;
-        fs.verts.resize(pts.length() * 3);
-        for (unsigned int i = 0; i < pts.length(); ++i)
-        {
-            fs.verts[i * 3 + 0] = (float)pts[i].x;
-            fs.verts[i * 3 + 1] = (float)pts[i].y;
-            fs.verts[i * 3 + 2] = (float)pts[i].z;
-        }
-    }
-    prepareFatProjectDraw(dd);
-
-    return;
 }
 
 // Attachment lines of the solver draw shown in this view (see prepareDrawData), and the pickable ones
@@ -711,198 +677,6 @@ static void collectShownAttachments(const DrawOutput& src, const TSolverDrawData
     }
 }
 
-// tFatProject driving a fat surface: the source of an intermediate shape's inMesh (inner), or a node of the visible
-// shape's deformation stack (outer). Null when the fat is not projected.
-static MObject fatProjectOf(const MDagPath& transform)
-{
-    unsigned int nShapes = 0;
-    transform.numberOfShapesDirectlyBelow(nShapes);
-    for (unsigned int s = 0; s < nShapes; ++s)
-    {
-        MDagPath shape = transform;
-        if (shape.extendToShapeDirectlyBelow(s) != MS::kSuccess || !shape.node().hasFn(MFn::kMesh)) continue;
-        MFnDagNode fnShape(shape);
-        MPlug plug = fnShape.findPlug("inMesh", false);
-        const bool intermediate = fnShape.isIntermediateObject();
-        for (int hop = 0; hop < 64 && !plug.isNull(); ++hop)
-        {
-            MPlugArray src;
-            plug.connectedTo(src, true, false);
-            if (src.length() == 0) break;
-            MFnDependencyNode fn(src[0].node());
-            if (fn.typeName() == "tFatProject") return src[0].node();
-            // intermediate shape: only its direct source (the inner Orig fed by oMesh)
-            if (intermediate || !src[0].isElement()) break;
-            MObject inputAttr = fn.attribute(MString("input"));
-            MObject inGeoAttr = fn.attribute(MString("inputGeometry"));
-            if (inputAttr.isNull() || inGeoAttr.isNull()) break;
-            plug = MPlug(src[0].node(), inputAttr).elementByLogicalIndex(src[0].logicalIndex()).child(inGeoAttr);
-        }
-    }
-    return MObject();
-}
-
-// Colour ramp blue -> cyan -> green -> yellow -> red over [0, 1]
-static MColor heatColor(double t)
-{
-    t = std::max(0.0, std::min(1.0, t));
-    static const MColor stops[5] = {MColor(0.1f, 0.2f, 1.f), MColor(0.1f, 0.9f, 1.f), MColor(0.2f, 0.9f, 0.2f),
-                                    MColor(1.f, 0.9f, 0.1f), MColor(1.f, 0.15f, 0.1f)};
-    const double x = t * 4.0;
-    const int i = std::min(3, (int)x);
-    const float f = (float)(x - i);
-    return stops[i] * (1.f - f) + stops[i + 1] * f;
-}
-
-// Distinct colour of a target index (golden ratio hues), grey off target
-static MColor targetColor(int target)
-{
-    if (target < 0) return MColor(0.4f, 0.4f, 0.4f);
-    const double h = std::fmod(0.13 + target * 0.618033988749895, 1.0) * 6.0;
-    const int i = (int)h;
-    const float f = (float)(h - i), v = 0.95f, p = 0.25f, q = v - (v - p) * f, t = p + (v - p) * f;
-    switch (i % 6)
-    {
-        case 0: return MColor(v, t, p);
-        case 1: return MColor(q, v, p);
-        case 2: return MColor(p, v, t);
-        case 3: return MColor(p, q, v);
-        case 4: return MColor(t, p, v);
-        default: return MColor(v, p, q);
-    }
-}
-
-// Per vertex colours and outer -> inner lines of the projected fats (tFatProject display attributes)
-static void prepareFatProjectDraw(TSolverDrawData* dd)
-{
-    dd->fatPointColors.assign(dd->draw.fatSurfaces.size(), std::vector<MColor>());
-    dd->fatProjectLines.clear();
-
-    struct Body { int inner = -1, outer = -1; MObject fp; };
-    std::map<std::string, Body> bodies;
-    for (size_t k = 0; k < dd->draw.fatSurfaces.size(); ++k)
-    {
-        const DrawFatSurface& fs = dd->draw.fatSurfaces[k];
-        if (fs.verts.empty()) continue;   // body not shown in this view (prepareDrawData reads no point for it)
-        MSelectionList sel;
-        MDagPath dp;
-        if (sel.add(fs.dag_path.c_str()) != MS::kSuccess || sel.getDagPath(0, dp) != MS::kSuccess) continue;
-        Body& b = bodies[fs.transform_name];
-        (fs.side == 1 ? b.inner : b.outer) = (int)k;
-        if (b.fp.isNull()) b.fp = fatProjectOf(dp);
-    }
-
-    static const MColor kKindColor[5] = {
-        MColor(0.2f, 0.4f, 1.0f),   // ray
-        MColor(0.2f, 0.8f, 0.3f),   // closest
-        MColor(1.0f, 0.85f, 0.1f),  // fill
-        MColor(1.0f, 0.15f, 0.1f),  // overlap
-        MColor(0.9f, 0.2f, 0.9f)};  // thin
-    for (auto& entry : bodies)
-    {
-        Body& b = entry.second;
-        if (b.fp.isNull()) continue;
-        MFnDependencyNode fn(b.fp);
-        const int mode = fn.findPlug("drawMode", false).asShort();
-        const bool lines = fn.findPlug("drawLines", false).asBool();
-        if (mode == 0 && !lines) continue;
-
-        auto intArray = [&fn](const char* name) {
-            MObject obj = fn.findPlug(name, false).asMObject();
-            return obj.isNull() ? MIntArray() : MFnIntArrayData(obj).array();
-        };
-        const MIntArray kind = intArray("oHitKind");
-        const MIntArray target = intArray("oHitTarget");
-        MDoubleArray thick;
-        {
-            MObject obj = fn.findPlug("oThickness", false).asMObject();
-            if (!obj.isNull()) thick = MFnDoubleArrayData(obj).array();
-        }
-        double maxThick = 0.0;
-        for (unsigned int i = 0; i < thick.length(); ++i) maxThick = std::max(maxThick, thick[i]);
-
-        const int nV = (int)kind.length();
-        std::vector<MColor> cols;
-        if (nV > 0)
-        {
-            cols.resize((size_t)nV);
-            for (int i = 0; i < nV; ++i)
-            {
-                if (mode == 2 && (int)thick.length() == nV)
-                    cols[(size_t)i] = heatColor(maxThick > 0.0 ? thick[i] / maxThick : 0.0);
-                else if (mode == 3 && (int)target.length() == nV)
-                    cols[(size_t)i] = targetColor(target[i]);
-                else
-                {
-                    const int k = kind[i];
-                    cols[(size_t)i] = kKindColor[(k >= 0 && k < 5) ? k : 2];
-                }
-            }
-        }
-        if (mode != 0)
-            for (int side : {b.inner, b.outer})
-                if (side >= 0 && (int)dd->draw.fatSurfaces[(size_t)side].verts.size() / 3 == nV)
-                    dd->fatPointColors[(size_t)side] = cols;
-
-        if (lines && b.inner >= 0 && b.outer >= 0)
-        {
-            const DrawFatSurface& in = dd->draw.fatSurfaces[(size_t)b.inner];
-            const DrawFatSurface& out = dd->draw.fatSurfaces[(size_t)b.outer];
-            const size_t nIn = in.verts.size() / 3, nOut = out.verts.size() / 3;
-            // retopo inner (the tRetopo of the fat): the outer end of a light vertex = its anchors on the outer
-            MObject rtNode;
-            {
-                MPlugArray rts;
-                fn.findPlug("oProjected", false).connectedTo(rts, false, true);
-                for (unsigned int r = 0; r < rts.length() && rtNode.isNull(); ++r)
-                    if (MFnDependencyNode(rts[r].node()).typeName() == "tRetopo") rtNode = rts[r].node();
-            }
-            MIntArray anchors;
-            MDoubleArray anchorW;
-            if (nIn != nOut && !rtNode.isNull())
-            {
-                MFnDependencyNode fnRt(rtNode);
-                MObject ao = fnRt.findPlug("retopoAnchors", false).asMObject();
-                if (!ao.isNull()) anchors = MFnIntArrayData(ao).array();
-                MObject wo = fnRt.findPlug("retopoWeights", false).asMObject();
-                if (anchors.length() && !wo.isNull()) anchorW = MFnDoubleArrayData(wo).array();
-            }
-            const bool viaAnchors = anchors.length() == 3 * nIn && anchorW.length() == 3 * nIn;
-            const size_t n = viaAnchors ? nIn : std::min(nIn, nOut);
-            TSolverDrawData::FatProjectLines fl;
-            fl.body = entry.first;
-            fl.innerLeaf = in.dag_path.substr(in.dag_path.find_last_of('|') + 1);
-            fl.outerLeaf = out.dag_path.substr(out.dag_path.find_last_of('|') + 1);
-            for (size_t i = 0; i < n && (viaAnchors || nIn == nOut); ++i)
-            {
-                MPoint o(out.verts[i * 3], out.verts[i * 3 + 1], out.verts[i * 3 + 2]);
-                int src = (int)i;
-                if (viaAnchors)
-                {
-                    MVector p(0.0, 0.0, 0.0);
-                    int best = 0;
-                    for (int c = 0; c < 3; ++c)
-                    {
-                        const int a = anchors[3 * (unsigned int)i + c];
-                        if (a < 0 || (size_t)a >= nOut) continue;
-                        p += MVector(out.verts[a * 3], out.verts[a * 3 + 1], out.verts[a * 3 + 2]) * anchorW[3 * (unsigned int)i + c];
-                        if (anchorW[3 * (unsigned int)i + c] > anchorW[3 * (unsigned int)i + best]) best = c;
-                    }
-                    o = MPoint(p);
-                    src = anchors[3 * (unsigned int)i + best];
-                }
-                const MColor c = (mode != 0 && cols.size() == nOut && src >= 0 && (size_t)src < nOut) ? cols[(size_t)src]
-                                                                                                      : dd->fatOuterColor;
-                fl.pts.push_back(o);
-                fl.pts.push_back(MPoint(in.verts[i * 3], in.verts[i * 3 + 1], in.verts[i * 3 + 2]));
-                fl.cols.push_back(c);
-                fl.cols.push_back(c);
-            }
-            dd->fatProjectLines.push_back(std::move(fl));
-        }
-    }
-}
-
 // -----------------------------------------------------------------------
 // addUIDrawables
 // -----------------------------------------------------------------------
@@ -918,9 +692,7 @@ struct TSolverDrawSnapshot
     MColor labelColor, rivetColor, fatOuterColor, fatClippedColor;
     std::vector<char> attachShown;
     TSolverDrawData::SubsetKey subsetKey;
-    std::vector<std::vector<float>> boneVerts, fatVerts;
-    std::vector<std::vector<MColor>> fatPointColors;
-    std::vector<TSolverDrawData::FatProjectLines> fatProjectLines;
+    std::vector<std::vector<float>> boneVerts;
     std::vector<MPoint> mapPoints;
     std::vector<MColor> mapColors;
 
@@ -928,10 +700,9 @@ struct TSolverDrawSnapshot
         : valid(d.draw.valid), style(d.style), showRivets(d.showRivets), inFront(d.inFront), rivets(d.rivets), solverMatrix(d.solverMatrix),
           worldToDraw(d.worldToDraw), labelColor(d.labelColor), rivetColor(d.rivetColor), fatOuterColor(d.fatOuterColor),
           fatClippedColor(d.fatClippedColor), attachShown(d.attachShown), subsetKey(d.subsetKey),
-          fatPointColors(d.fatPointColors), fatProjectLines(d.fatProjectLines), mapPoints(d.mapPoints), mapColors(d.mapColors)
+          mapPoints(d.mapPoints), mapColors(d.mapColors)
     {
         for (const auto& bd : d.draw.boneMeshes) boneVerts.push_back(bd.verts);
-        for (const auto& fs : d.draw.fatSurfaces) fatVerts.push_back(fs.verts);
     }
 };
 
@@ -966,25 +737,14 @@ static bool sameSnapshot(const TSolverDrawSnapshot& a, const TSolverDrawSnapshot
     if (a.valid != b.valid || a.showRivets != b.showRivets || a.inFront != b.inFront || !(a.solverMatrix == b.solverMatrix) || !(a.worldToDraw == b.worldToDraw)
         || a.labelColor != b.labelColor || a.rivetColor != b.rivetColor || a.fatOuterColor != b.fatOuterColor
         || a.fatClippedColor != b.fatClippedColor || a.attachShown != b.attachShown || !(a.subsetKey == b.subsetKey)
-        || a.boneVerts != b.boneVerts || a.fatVerts != b.fatVerts || a.fatPointColors != b.fatPointColors
+        || a.boneVerts != b.boneVerts
         || !sameStyle(a.style, b.style))
         return false;
-    if (a.rivets.size() != b.rivets.size() || a.fatProjectLines.size() != b.fatProjectLines.size()
-        || a.mapPoints.size() != b.mapPoints.size() || a.mapColors != b.mapColors) return false;
+    if (a.rivets.size() != b.rivets.size() || a.mapPoints.size() != b.mapPoints.size() || a.mapColors != b.mapColors) return false;
     for (size_t i = 0; i < a.mapPoints.size(); ++i)
         if (!(a.mapPoints[i] == b.mapPoints[i])) return false;
     for (size_t i = 0; i < a.rivets.size(); ++i)
         if (a.rivets[i].node_name != b.rivets[i].node_name || a.rivets[i].seg != b.rivets[i].seg) return false;
-    for (size_t i = 0; i < a.fatProjectLines.size(); ++i)
-    {
-        const auto& x = a.fatProjectLines[i];
-        const auto& y = b.fatProjectLines[i];
-        if (x.body != y.body || x.innerLeaf != y.innerLeaf || x.outerLeaf != y.outerLeaf || x.pts.size() != y.pts.size()
-            || x.cols != y.cols)
-            return false;
-        for (size_t k = 0; k < x.pts.size(); ++k)
-            if (!(x.pts[k] == y.pts[k])) return false;
-    }
     return true;
 }
 
