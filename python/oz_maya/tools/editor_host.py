@@ -39,7 +39,10 @@ RULE = re.compile(r"@([^\s,;]+)")
 # nodes whose creation, deletion or connections change the graph (a set changes its members live: not here)
 GRAPH_TYPES = ("tSolverTransform", "sofaSolverShape", "tGeo", "tTissue", "tCloth", "tBone", "tFat", "tTets", "tMaterial", "tFiber",
                "tRestShape", "tCollisionMap", "tAttachment", "tLineOfAction", "tRivetToBone", "tAttributeOverride", "tDampingProbe",
-               "tSolverDraw", "tSolverRunup")
+               "tSolverDraw", "tSolverRunup", "tFieldAdaptor")
+# the attributes of the Maya field of a tFieldAdaptor the editor shows under it (those the field type has; the direction of a field is
+# a TdataCompound, shown by its three children)
+FIELD_ATTRS = ("magnitude", "directionX", "directionY", "directionZ", "attenuation", "useMaxDistance", "maxDistance")
 # maps the editor paints: node type -> [(attribute, weightList index or None, label, mesh ref)]
 MAPS = {
     "tTets": [("weights", 0, "Refinement", "mesh")],
@@ -388,6 +391,9 @@ def node_entry(found, group, body, body_kind, shared=(), pairs=(), parent=""):
     """The entry of one node."""
     node = edit_node(found)
     sections = [model.Section("Attributes", fields_of(node, schema_attrs(node, node_type_of(found), body_kind)))]
+    field = found.refs.get("field") if found.type == "tFieldAdaptor" else None
+    if field and cmds.objExists(field):
+        sections.append(model.Section("Field", fields_of(field, [a for a in FIELD_ATTRS if cmds.attributeQuery(a, node=field, exists=True)])))
     label = scene.short(found.node)
     if found.type == "tMaterial":
         label += "  (base)" if not found.info.get("layer") else "  (layer %d)" % found.info["layer"]

@@ -24,6 +24,8 @@ from oz.rig.model import rivets as _model
 # triangle of this bone, recomputed by fem -rivetToBone / -rivetLink where the CVs are)
 _SCENE_ATTRS = ("startFrame", "time", "anchorTriangle", "anchorTriangleVertices", "anchorTriangleVertices0",
                 "anchorTriangleVertices1", "anchorTriangleVertices2", "anchorBary", "anchorBary0", "anchorBary1", "anchorBary2")
+# the field_type of a tFieldAdaptor written by the Oz Field of Houdini with the source Volume (a SOP volume, no Maya field)
+VOLUME_FIELD = "ozVolumeField"
 
 
 def rivet_locator(node):
@@ -249,12 +251,19 @@ class FieldNode(_model.FieldNode, RigNode):
         return node
 
     def create(self, ctx):
+        field_type = self.data.get("field_type") or ""
+        if field_type == VOLUME_FIELD:
+            ctx.report.skip(self.label(), "the field is a Houdini volume (Oz Field, source Volume): Maya has no field that replays it")
+            return None
         bodies = self._bodies(ctx)
         if not bodies:
             ctx.report.skip(self.label(), "none of its bodies {} is built".format(self.refs.get("bodies")))
             return None
         field = ctx.scene_name(self.refs["field"])
         if not field:
+            if not field_type.endswith("Field") or not hasattr(cmds, field_type[:-5]):
+                ctx.report.skip(self.label(), "Maya has no field of type {}".format(field_type or "?"))
+                return None
             field = self._create_field(ctx)
         before = cmds.ls(type="tFieldAdaptor") or []
         scene.run_fem("-connectField {}".format(scene.quote([field] + bodies)))

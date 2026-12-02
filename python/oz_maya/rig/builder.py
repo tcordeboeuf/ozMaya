@@ -181,6 +181,8 @@ class Builder(RigModel):
     def _resolve(self, report):
         resolved = {}
         fields = set(n.refs.get("field") for n in self.nodes if n.TYPE == "tFieldAdaptor")
+        # a Volume field of the Oz Field of Houdini has no Maya field: its node skips it with its own report line
+        volumes = set(n.refs.get("field") for n in self.nodes if n.TYPE == "tFieldAdaptor" and n.data.get("field_type") == "ozVolumeField")
         names, created = set(), set()
         for node in self.nodes:
             names.update(node.ref_names())
@@ -189,6 +191,8 @@ class Builder(RigModel):
             stored = (self.meshes.get(name) or {}).get("path")
             found, reason = scene.resolve_name(name, stored, report)
             resolved[name] = found
+            if not found and name in volumes:
+                continue
             if not found and name in fields and reason == "not in the scene":
                 report.note("field {} is not in the scene: created by the build".format(name))
             elif not found and name in created and reason == "not in the scene":
