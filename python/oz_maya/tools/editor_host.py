@@ -346,8 +346,9 @@ def map_items(found, body):
         parts = [scene.short(p) for p in scene.part_meshes(mesh)] if mesh and cmds.objExists(mesh) else []
         mesh = (scene.sim_mesh_of(mesh) or mesh) if parts else mesh
         text = "%s (%s)" % (label, mesh) if found.type == "tAttachment" else label
+        fat = len(parts) == 2 and bool(cmds.femQuery(parts[0], type="tFat"))
         out.append(model.MapItem(MAP_SEP.join((node, attr, "" if index_ is None else str(index_), mesh)), text, scene.short(node), mesh,
-                                 painted(node, attr, index_), parts if len(parts) > 1 else ()))
+                                 painted(node, attr, index_), parts if len(parts) > 1 else (), model.part_labels(parts, fat)))
     return out
 
 

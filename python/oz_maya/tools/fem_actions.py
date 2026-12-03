@@ -304,7 +304,7 @@ def _unsolo():
     from . import paint_mask
     for panel in _SOLO["panels"]:
         if cmds.modelPanel(panel, exists=True):
-            cmds.isolateSelect(panel, state=0)
+            mel.eval("enableIsolateSelect %s 0" % panel)
     sim = _SOLO["sim"]
     if paint_mask.is_active() and paint_mask.label() == _SOLO["label"]:
         paint_mask.disable()
@@ -347,10 +347,11 @@ def solo_source(source=None):
     if not cmds.about(batch=True):
         panels = [p for p in cmds.getPanel(visiblePanels=True) or [] if cmds.getPanel(typeOf=p) == "modelPanel"]
         if panels and faces:
+            # enableIsolateSelect (the View > Isolate Select of Maya) fills the view set from the selected faces; isolateSelect
+            # state=1 + loadSelected leaves it empty for components (nothing shown)
             cmds.select("{}.f[{}:{}]".format(sim, first_face, first_face + faces - 1), replace=True)
             for panel in panels:
-                cmds.isolateSelect(panel, state=1)
-                cmds.isolateSelect(panel, loadSelected=True)
+                mel.eval("enableIsolateSelect %s 1" % panel)
     paint_mask.enable(sim, range(first_vertex, first_vertex + vertices), label=label)
     _SOLO.update(source=scene.long_name(source), sim=scene.long_name(sim), panels=panels, label=label)
     om.MGlobal.displayInfo("{} {}: only {} is shown and painted (Show Source Alone again to see the whole mesh)".format(
