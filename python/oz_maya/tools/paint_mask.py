@@ -1,5 +1,6 @@
 """
-paint_mask.py - paint limited to some vertices of a mesh (the regions of a cut body, Cut Manager > Mask Paint).
+paint_mask.py - paint limited to some vertices of a mesh (the regions of a cut body, Cut Manager > Mask Paint; one source of a
+combined sim mesh, Show Source Alone).
 
 While a mask is on:
 - the Oz paint tools (_open_paint) select the allowed vertices instead of the mesh, so Artisan paints them only;
@@ -30,6 +31,11 @@ def _shape(mesh):
 
 def is_active():
     return _STATE["mesh"] is not None and cmds.objExists(_STATE["mesh"])
+
+
+def label():
+    """The label of the mask on ("" when off): tells whose mask it is (the Cut Manager, Show Source Alone)."""
+    return _STATE["label"] if is_active() else ""
 
 
 def mask_of(transform):

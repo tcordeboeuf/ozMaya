@@ -122,7 +122,7 @@ def run(entry, pair, items, key):
             raise RuntimeError("%s.tetSize is 0 (automatic): set a size first" % node)
         cmds.setAttr(node + ".tetSize", size * float(value))
     elif name == "refinement":
-        mesh = first.refs["mesh"]
+        mesh = fem_actions._paint_mesh(first.refs["mesh"], "tTets")     # a combined body: its whole sim mesh
         weights.flood_weights(node, mesh, 0.5, index=0)
         fem_actions._open_paint(mesh, node, "tTets", "weights")
         editor_host.paint_started()
@@ -159,7 +159,17 @@ def run(entry, pair, items, key):
     elif name == "stiffness_exp":
         cmds.setAttr(node + ".stiffnessExp", int(value))
     elif name == "proximity":
-        attachment.paint_by_proximity(node, PROXIMITY_MIN, float(value), source=first.refs["source"])
+        # a combined body: the whole sim mesh, or only the source shown alone (Show Source Alone: the other sources keep their values)
+        soloed = fem_actions.soloed_source()
+        kept = fem_actions.source_range(soloed) if soloed and soloed in (first.refs.get("source_parts") or []) else None
+        if kept:
+            total = cmds.polyEvaluate(kept[0], vertex=True)
+            before = scene.read_weights(node, total, 0, 1.0) or [1.0] * total
+        attachment.paint_by_proximity(node, PROXIMITY_MIN, float(value))
+        if kept:
+            after = scene.read_weights(node, total, 0, 1.0) or [1.0] * total
+            inside = range(kept[1], kept[1] + kept[2])
+            scene.write_weights(node, [a if i in inside else b for i, (a, b) in enumerate(zip(after, before))], 0)
     elif name == "brush_value":
         paint.set_value(float(value))
     elif name == "flood":

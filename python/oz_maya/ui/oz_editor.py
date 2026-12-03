@@ -9,7 +9,8 @@ from ..tools import editor_host
 
 CONTROL = "OzEditorWorkspaceControl"
 LABEL = "Oz Editor"
-UI_SCRIPT = 'python("from oz_maya.ui import oz_editor; oz_editor.restore()")'
+# Python: a uiScript runs in the language of the command that made the control (cmds here), and Maya keeps that language in the layout
+UI_SCRIPT = "from oz_maya.ui import oz_editor; oz_editor.restore()"
 
 
 def _parent_widget(name):

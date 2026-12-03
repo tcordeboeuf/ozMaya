@@ -13,6 +13,10 @@ takes one body or one pair: nothing to isolate, nothing shared to highlight. Fie
 (rig/data/node_defaults.json: those of the rig file and of the nodes of the other hosts; a material shows the attributes of its kind of
 body), keyed at the current frame when animated, read only when driven by a connection.
 
+A map of a combined body (fat, fem -tissue -parts) is painted on its sim mesh (fem_actions._paint_mesh); Show Source Alone shows one source
+of it alone (fem_actions.solo_source). A field that pushes every simulated body of its rig (model.field_scope) is a row of Properties,
+not of the bodies.
+
 Choosing a row shows it in the draw (tSolverDraw.editorShow) and tints the vertices of its maps (tSolverDraw.mapHighlight), the selection
 of Maya left as it is; while a map is painted the draw is hidden (tSolverDraw.editorHide).
 """
@@ -121,6 +125,12 @@ class Index(object):
             if found.type in BODY_TYPES or found.type == "tFat":
                 self.member_body[scene.long_name(found.node)] = (found.refs.get("mesh") or found.refs.get("inner"),
                                                                   BODY_TYPES.get(found.type, "tissue"))
+        # the fields that push every simulated body of their rig: settings of the rig (Properties), not rows of the bodies
+        self.rig_fields = set()
+        for found in self.of_type("tFieldAdaptor"):
+            simulated = [b for b, kind in self.bodies.items() if kind != "bone" and self.solver_of.get(b) == found.solver]
+            if model.field_scope(found.refs.get("bodies") or [], simulated) == "rig":
+                self.rig_fields.add(id(found))
 
     def of_type(self, node_type):
         return [f for f in self.found if f.type == node_type]
@@ -331,10 +341,13 @@ def map_items(found, body):
     for attr, index_, label, role in MAPS.get(found.type, ()):
         if found.type == "tMaterial" and not found.info.get("layer"):
             continue        # the base material is never painted
+        # a map of a combined body (fat, -tissue -parts) is one map over its sim mesh: painted and tinted there
         mesh = found.refs.get(role) or found.refs.get("mesh")
+        parts = [scene.short(p) for p in scene.part_meshes(mesh)] if mesh and cmds.objExists(mesh) else []
+        mesh = (scene.sim_mesh_of(mesh) or mesh) if parts else mesh
         text = "%s (%s)" % (label, mesh) if found.type == "tAttachment" else label
         out.append(model.MapItem(MAP_SEP.join((node, attr, "" if index_ is None else str(index_), mesh)), text, scene.short(node), mesh,
-                                 painted(node, attr, index_)))
+                                 painted(node, attr, index_), parts if len(parts) > 1 else ()))
     return out
 
 
@@ -432,6 +445,8 @@ def body_entries(body):
     for found in ix.found:
         if body not in ix.names[id(found)] or not model.group_of(found.type) or found.type in ("tRivetToBone",):
             continue
+        if id(found) in ix.rig_fields:
+            continue        # a field of the whole rig: in Properties
         if not cmds.objExists(found.node):
             continue
         pairs = [pair_of(found)] if found.type == "tAttachment" else []
@@ -529,6 +544,21 @@ def property_entries():
             attrs = [a for a in attrs if cmds.attributeQuery(a, node=node, exists=True)]
             out.append(model.Entry(scene.long_name(node), scene.short(xform), scene.short(node), 0, title,
                                    sections=layout_sections(node, attrs), icon="out_%s.png" % cmds.nodeType(node)))
+        out.extend(rig_field_entries(xform))
+    return out
+
+
+def rig_field_entries(xform):
+    """The fields that push every simulated body of the rig of a solver (model.field_scope): one entry each, under the rig."""
+    ix = index()
+    out = []
+    for found in ix.of_type("tFieldAdaptor"):
+        if id(found) not in ix.rig_fields or scene.long_name(found.solver) != scene.long_name(xform) or not cmds.objExists(found.node):
+            continue
+        entry = node_entry(found, "fields", None, None)
+        out.append(model.Entry(scene.long_name(found.node), scene.short(xform), scene.short(found.node), 0,
+                               "Field %s" % scene.short(found.refs.get("field") or found.node), sections=entry.sections,
+                               icon=entry.icon))
     return out
 
 
@@ -873,6 +903,16 @@ class MayaHost(model.Host):
             else:
                 fem_actions._open_paint(mesh, node, node_type, attr)
         paint_started()
+
+    def isolate_part(self, part):
+        """Show Source Alone (fem_actions.solo_source): only the faces of the source `part` shown on the sim mesh, the paint limited to
+        its vertices; the same part again shows the whole sim mesh."""
+        from . import fem_actions
+        return fem_actions.solo_source(part)
+
+    def isolated_part(self):
+        from . import fem_actions
+        return fem_actions.soloed_source()
 
     def swap(self, entry, pair):
         from . import editor_actions

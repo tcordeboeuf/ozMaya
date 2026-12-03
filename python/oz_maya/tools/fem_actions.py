@@ -211,60 +211,174 @@ def _is_base_material(node):
     return not any(cmds.nodeType(s) in ("tMaterial", "tFiber", "tRestShape", "tCollisionMap") for s in sources)
 
 
-def _selected_part(sim):
-    """(index, source) of the selected source of the combined body whose sim mesh is given, None when none is selected."""
-    from ..rig import scene
-    parts = scene.part_meshes(sim)
-    if len(parts) < 2:
-        return None
-    selected = [scene.long_name(m) for m in _selected_meshes()]
-    for index, part in enumerate(parts):
-        if scene.long_name(part) in selected:
-            return index, part
-    return None
+# Deformers of the sim mesh of a body: on a combined body (fat, -tissue -parts) their maps are painted on the combined sim mesh
+_SIM_MAP_TYPES = ("tMaterial", "tAttachment", "tTets", "tFiber", "tCollisionMap", "tRestShape")
+# Show Source Alone: the source shown alone (long name), its sim mesh, the panels isolated, the label of its paint mask
+_SOLO = {"source": None, "sim": None, "panels": [], "label": ""}
+_PAINT_GUARD = {"job": None}
 
 
-def _isolate_part(sim, index, source):
+def _paint_mesh(transform, node_type):
+    """The mesh a map of node_type is painted on: the sim mesh of a combined body for the maps of its deformers (a source only
+    holds a tSplit: Artisan would write its vertex ids into the map of the sim mesh), the mesh itself otherwise (the maps of a
+    tFatProject / tRetopo are painted on the inner or its light mesh)."""
+    return _sim_mesh(transform) if node_type in _SIM_MAP_TYPES else transform
+
+
+def paint_selection(names):
     """
-    Isolate select (every visible viewport) the faces of one source of a combined sim mesh, so that its map can be painted
-    on the inner under the outer. Turn it off with Show > Isolate Select once painted.
+    The selection Artisan paints a map of the sim mesh on: a source of a combined body (the mesh or one of its components) is
+    replaced by its sim mesh, the other names are kept, each name once.
+    :param names: Selected objects or components.
+    :return: List of names.
     """
     from ..rig import scene
-    parts = scene.part_meshes(sim)
-    first = sum(cmds.polyEvaluate(p, face=True) for p in parts[:index])
-    count = cmds.polyEvaluate(source, face=True)
-    panels = [p for p in cmds.getPanel(visiblePanels=True) or [] if cmds.getPanel(typeOf=p) == "modelPanel"]
-    if not panels or not count:
+    out = []
+    for name in names:
+        obj = name.split(".", 1)[0]
+        if cmds.objExists(obj):
+            transform = scene.transform_of(obj)
+            sim = scene.sim_mesh_of(transform)
+            if sim and scene.long_name(sim) != scene.long_name(transform):
+                name = sim
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def _guard_paint_selection():
+    """SelectionChanged while a map of the sim mesh is painted: a source picked (the inner, the outer) gives its sim mesh."""
+    from . import paint_mask
+    if cmds.currentCtx() != paint_mask.CONTEXT:
         return
-    cmds.select("{}.f[{}:{}]".format(sim, first, first + count - 1), replace=True)
-    for panel in panels:
-        cmds.isolateSelect(panel, state=1)
-        cmds.isolateSelect(panel, loadSelected=True)
-    om.MGlobal.displayInfo("{} {}: only the faces of {} are shown (Show > Isolate Select to turn it off)".format(
-        _LOG_PREFIX, sim, source))
+    painted = paint_mask._painted()
+    if not painted or cmds.nodeType(painted[0]) not in _SIM_MAP_TYPES:
+        return
+    current = cmds.ls(selection=True) or []
+    wanted = paint_selection(current)
+    if wanted != current:
+        cmds.select(wanted, replace=True)
+        om.MGlobal.displayInfo("{} A map of a combined body is painted on its sim mesh: {} selected".format(
+            _LOG_PREFIX, ", ".join(wanted)))
+
+
+def _install_paint_guard():
+    if cmds.about(batch=True):
+        return
+    job = _PAINT_GUARD["job"]
+    if job is not None and cmds.scriptJob(exists=job):
+        return
+    _PAINT_GUARD["job"] = cmds.scriptJob(event=["SelectionChanged", _guard_paint_selection])
+
+
+def source_range(source):
+    """
+    Range of a source in the sim mesh of its combined body (tPart order).
+    :return: (sim mesh, first vertex, vertex count, first face, face count), None when source is not a source of a combined body.
+    """
+    from ..rig import scene
+    parts = scene.part_meshes(source)
+    sim = scene.sim_mesh_of(source)
+    longs = [scene.long_name(p) for p in parts]
+    if len(parts) < 2 or not sim or scene.long_name(source) not in longs:
+        return None
+    k = longs.index(scene.long_name(source))
+    first_vertex = sum(cmds.polyEvaluate(p, vertex=True) for p in parts[:k])
+    first_face = sum(cmds.polyEvaluate(p, face=True) for p in parts[:k])
+    return sim, first_vertex, cmds.polyEvaluate(source, vertex=True), first_face, cmds.polyEvaluate(source, face=True)
+
+
+def soloed_source():
+    """The source shown alone by solo_source (short name), "" when none (its paint mask switched off elsewhere ends it too)."""
+    from ..rig import scene
+    from . import paint_mask
+    if not _SOLO["source"]:
+        return ""
+    if not cmds.objExists(_SOLO["source"]) or paint_mask.mask_of(_SOLO["sim"]) is None or paint_mask.label() != _SOLO["label"]:
+        _unsolo()
+        return ""
+    return scene.short(_SOLO["source"])
+
+
+def _unsolo():
+    from . import paint_mask
+    for panel in _SOLO["panels"]:
+        if cmds.modelPanel(panel, exists=True):
+            cmds.isolateSelect(panel, state=0)
+    sim = _SOLO["sim"]
+    if paint_mask.is_active() and paint_mask.label() == _SOLO["label"]:
+        paint_mask.disable()
+        if sim and cmds.objExists(sim) and cmds.currentCtx() == paint_mask.CONTEXT:
+            cmds.select(sim, replace=True)     # the paint goes on over the whole sim mesh
+    _SOLO.update(source=None, sim=None, panels=[], label="")
+
+
+def solo_source(source=None):
+    """
+    Show Source Alone: on the sim mesh of a combined body, only the faces of one source (the inner or the outer of a fat, a part)
+    are shown (isolate select of every visible viewport) and a paint touches only its vertices (paint mask: the other vertices keep
+    their values). Purely visual: no map, no node changes. Called again on the same source, the whole view comes back.
+    :param source: A source mesh; else the selected one.
+    :return: The source shown alone now (short name), "" when the view is whole again.
+    """
+    from ..rig import scene
+    from . import paint_mask
+    if source is None:
+        picked = [m for m in _selected_meshes() if source_range(m)]
+        if not picked:
+            if _SOLO["source"]:
+                _unsolo()
+                return ""
+            _warn("Select a source mesh of a combined body (the inner or the outer of a fat, a part) to show it alone.")
+            return ""
+        source = picked[0]
+    current = soloed_source()
+    _unsolo()
+    if current and scene.long_name(current) == scene.long_name(source):
+        om.MGlobal.displayInfo("{} The whole sim mesh is shown again".format(_LOG_PREFIX))
+        return ""
+    found = source_range(source)
+    if not found:
+        _warn("{} is not a source of a combined body.".format(source))
+        return ""
+    sim, first_vertex, vertices, first_face, faces = found
+    label = "{} (alone)".format(scene.short(source))
+    panels = []
+    if not cmds.about(batch=True):
+        panels = [p for p in cmds.getPanel(visiblePanels=True) or [] if cmds.getPanel(typeOf=p) == "modelPanel"]
+        if panels and faces:
+            cmds.select("{}.f[{}:{}]".format(sim, first_face, first_face + faces - 1), replace=True)
+            for panel in panels:
+                cmds.isolateSelect(panel, state=1)
+                cmds.isolateSelect(panel, loadSelected=True)
+    paint_mask.enable(sim, range(first_vertex, first_vertex + vertices), label=label)
+    _SOLO.update(source=scene.long_name(source), sim=scene.long_name(sim), panels=panels, label=label)
+    om.MGlobal.displayInfo("{} {}: only {} is shown and painted (Show Source Alone again to see the whole mesh)".format(
+        _LOG_PREFIX, sim, scene.short(source)))
+    return scene.short(source)
 
 
 def _open_paint(transform, node, node_type, attr="weights"):
     """
     Open the Artisan attribute paint tool on node.<attr> (weights by default).
-    The mesh must be selected for Artisan to paint the deformer weights. When a source of a combined body (the inner of a
-    fat...) was selected, its faces of the sim mesh are isolated (not in batch mode).
+    The mesh must be selected for Artisan to paint the deformer weights. A map of a deformer of a combined body is always painted
+    on its sim mesh (a source given or picked gives the sim mesh); Show Source Alone limits it to one source.
     """
     from . import paint_mask
-    part = _selected_part(transform)
-    if part and not cmds.about(batch=True):
-        _isolate_part(transform, part[0], part[1])
+    transform = _paint_mesh(transform, node_type)
     masked = paint_mask.mask_of(transform) is not None
     if masked:
-        paint_mask.select_allowed()   # Cut Manager > Mask Paint: Artisan paints the allowed vertices only
+        paint_mask.select_allowed()   # Cut Manager > Mask Paint, Show Source Alone: Artisan paints the allowed vertices only
     else:
         cmds.select(transform, replace=True)
     ensure_artisan()
     mel.eval("ArtPaintAttrTool")
     mel.eval('artSetToolAndSelectAttr("artAttrCtx", "{0}.{1}.{2}")'.format(node_type, node, attr))
     paint_mask.install()
+    if node_type in _SIM_MAP_TYPES:
+        _install_paint_guard()
     om.MGlobal.displayInfo("{} Painting {}.{} on {}{}".format(_LOG_PREFIX, node, attr, transform,
-                                                            " (masked to the chosen regions)" if masked else ""))
+                                                            " (masked to the chosen vertices)" if masked else ""))
 
 
 def _paint(node_type, label, attr="weights"):

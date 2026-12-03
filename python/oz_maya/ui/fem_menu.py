@@ -185,6 +185,9 @@ def _build_main_menu(menu):
     _item("Rest Shape Weights", fem_actions.paint_rest_shape_weights, "Paint the rest shape multiplier (1 = full effect) of the selected mesh", menu)
     _item("Attachment Weights", fem_actions.paint_attachment_weights, "Paint the attachment weights of the selected mesh", menu)
     _item("Tet Refinement Weights", fem_actions.paint_tet_refinement_weights, "Paint the tetrahedra refinement of the selected mesh", menu)
+    _item("Show Source Alone", fem_actions.solo_source,
+          "Combined body (fat, -tissue -parts): show only the selected source (inner, outer, part) on the sim mesh and paint it only; "
+          "again to see the whole sim mesh", menu)
 
     _section("Remove", menu)
     _item("Remove Selected", fem_actions.remove_selected, "Remove the FEM nodes of the selected meshes", menu)
