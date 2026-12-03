@@ -248,6 +248,10 @@ class FieldNode(_model.FieldNode, RigNode):
         node.data["field_type"] = cmds.nodeType(field)
         rctx.read_attrs(node, found.node)
         node.parts["field"] = read_field(field, rctx)
+        frame = read_field_frame(field)
+        if frame:
+            node.parts["field"]["attrs"]["rotateOrder"] = frame["rotateOrder"]
+            node.parts["field"]["data"] = frame["data"]
         return node
 
     def create(self, ctx):
@@ -291,6 +295,10 @@ class FieldNode(_model.FieldNode, RigNode):
         created = getattr(cmds, self.data["field_type"][:-5])(name=transform_name)
         cmds.select(clear=True)
         field = created[0] if isinstance(created, (list, tuple)) else created
+        parent = ((self.parts.get("field") or {}).get("data") or {}).get("parent_matrix")
+        if parent and [float(v) for v in parent] != IDENTITY:
+            # the field was under a parent: its world frame comes back through offsetParentMatrix (the parent is not rebuilt)
+            cmds.setAttr(field + ".offsetParentMatrix", [float(v) for v in parent], type="matrix")
         ctx.resolved[name] = field
         ctx.report.created_node("field {}".format(name), field)
         return field
@@ -321,6 +329,43 @@ def _field_nodes(field):
     if cmds.objectType(field) != "transform":
         nodes.extend(cmds.listRelatives(field, parent=True) or [])
     return nodes
+
+
+IDENTITY = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+
+def read_field_frame(field):
+    """The frame of a field beyond its own translate / rotate / scale: its rotateOrder (attrs) and, in the part data, the matrix of its
+    parent (parentMatrix x offsetParentMatrix, rows) and its world matrix at the time of the export (a host composes the world frame of
+    the field from its attributes and the parent matrix; the world matrix tells it whether pivots or shear it does not replay are set).
+    :return: {"rotateOrder": int, "data": {"parent_matrix": 16 floats, "world_matrix": 16 floats}}, {} for a field without a frame."""
+    # a Maya field is a DAG node of its own (a transform kind): its matrix and world matrix are its own
+    node = field
+    if not cmds.attributeQuery("worldMatrix", node=node, exists=True):
+        return {}
+    world = [float(v) for v in cmds.getAttr(node + ".worldMatrix[0]")]
+    local = [float(v) for v in cmds.getAttr(node + ".matrix")]
+    parent = _matrix_product(_matrix_inverse(local), world)
+    return {"rotateOrder": int(cmds.getAttr(node + ".rotateOrder")),
+            "data": {"parent_matrix": [round(v, 12) + 0.0 for v in parent], "world_matrix": world}}
+
+
+def _matrix_product(a, b):
+    return [sum(a[r * 4 + k] * b[k * 4 + c] for k in range(4)) for r in range(4) for c in range(4)]
+
+
+def _matrix_inverse(m):
+    rows = [list(m[r * 4:r * 4 + 4]) + [1.0 if r == c else 0.0 for c in range(4)] for r in range(4)]
+    for c in range(4):
+        pivot = max(range(c, 4), key=lambda r: abs(rows[r][c]))
+        rows[c], rows[pivot] = rows[pivot], rows[c]
+        d = rows[c][c]
+        rows[c] = [v / d for v in rows[c]]
+        for r in range(4):
+            if r != c:
+                k = rows[r][c]
+                rows[r] = [v - k * w for v, w in zip(rows[r], rows[c])]
+    return [rows[r][4 + c] for r in range(4) for c in range(4)]
 
 
 def read_field(field, rctx):
