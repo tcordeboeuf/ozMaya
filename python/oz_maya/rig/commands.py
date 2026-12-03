@@ -39,8 +39,9 @@ from oz.rig.report import Report
 _LOG_PREFIX = "[FemRig]"
 # not copied / pasted / mirrored: one per solver
 _SOLVER_CATEGORIES = ("solver", "embedders")
+# fields are a scene tool, not in the rig: never copied, pasted nor mirrored (Builder.retrieve_from_scene notes them)
 _COPY_CATEGORIES = tuple(c for c in ("maya_deformers", "bones", "fats", "tissues", "tets", "cloths", "materials", "attachments",
-                                     "fibers", "rest_shapes", "rivets", "fields", "drivers", "sets"))
+                                     "fibers", "rest_shapes", "rivets", "drivers", "sets"))
 
 _clipboard = {"builder": None}
 
@@ -201,7 +202,8 @@ def rebuild(solver=None):
     if not solver:
         raise RuntimeError("No tSolverTransform in the scene")
     builder = Builder()
-    builder.retrieve_from_scene(solvers=[solver], report=report)
+    # a scene operation: the fields of the solver are built again too
+    builder.retrieve_from_scene(solvers=[solver], report=report, fields=True)
     remove_solver(solver, report)
     builder.build(report=report)
     return report
@@ -685,7 +687,8 @@ def merge_solvers(solvers, into=None):
         if solver == into:
             continue
         builder = Builder()
-        builder.retrieve_from_scene(solvers=[solver], report=report)
+        # a scene operation: the fields move with their bodies
+        builder.retrieve_from_scene(solvers=[solver], report=report, fields=True)
         builder.nodes = builder.items(categories=_SOLVER_CATEGORIES + ("links",), invert=True)
         remove_solver(solver, report)
         builder.build(solver=into, report=report)

@@ -421,6 +421,7 @@ struct SofaSolverShapeNode::Evaluation
         framePar.glue_envelope_weight            = data.inputValue(aGlueEnvelopeWeight).asDouble();
         framePar.numerical_damping               = data.inputValue(aNumericalDamping).asDouble();   // live, not in the signature
         framePar.numerical_damping_weight        = data.inputValue(aNumericalDampingWeight).asDouble();
+        framePar.field_envelope_weight           = data.inputValue(aFieldEnvelopeWeight).asDouble();   // live, multiplies the field forces
         // The damping probes switch is not a frame parameter (0.19): it goes to OzSimOverlayInput.enable_damping_probes
 
         const OzSimFrameDerived frameDer = oz_frame::resolve(framePar, frameNow.scale);

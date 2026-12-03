@@ -68,6 +68,7 @@ MObject SofaSolverShapeNode::aRestScaleEnvelopeWeight;
 MObject SofaSolverShapeNode::aPressureEnvelopeWeight;
 MObject SofaSolverShapeNode::aGlueEnvelopeWeight;
 MObject SofaSolverShapeNode::aNumericalDampingWeight;
+MObject SofaSolverShapeNode::aFieldEnvelopeWeight;
 MObject SofaSolverShapeNode::aSurfaceTensionEnvelopeWeight;
 MObject SofaSolverShapeNode::aFiberExcitationWeight;
 MObject SofaSolverShapeNode::aIntegratorHistoryWeight;
@@ -430,6 +431,7 @@ MStatus SofaSolverShapeNode::initialize()
         CHECK_MSTATUS_AND_RETURN_IT(inChild(aEnableDampingProbes,          "iEnableDampingProbes",          "iedp", MFnNumericData::kBoolean, 1.0));
         CHECK_MSTATUS_AND_RETURN_IT(inChild(aGlueEnvelopeWeight,           "iGlueEnvelopeWeight",           "igew", MFnNumericData::kDouble, 1.0));
         CHECK_MSTATUS_AND_RETURN_IT(inChild(aNumericalDampingWeight,       "iNumericalDampingWeight",       "indw", MFnNumericData::kDouble, 1.0));
+        CHECK_MSTATUS_AND_RETURN_IT(inChild(aFieldEnvelopeWeight,          "iFieldEnvelopeWeight",          "iflw", MFnNumericData::kDouble, 1.0));
 
         MFnCompoundAttribute fnComp;
         aInRunup = fnComp.create("iRunup", "iRu", &status);
@@ -449,6 +451,7 @@ MStatus SofaSolverShapeNode::initialize()
         fnComp.addChild(aEnableDampingProbes);
         fnComp.addChild(aGlueEnvelopeWeight);
         fnComp.addChild(aNumericalDampingWeight);
+        fnComp.addChild(aFieldEnvelopeWeight);
         fnComp.setKeyable(false); fnComp.setStorable(true); fnComp.setHidden(true);
         CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aInRunup));
     }
@@ -603,7 +606,7 @@ MStatus SofaSolverShapeNode::initialize()
         aCollisionSubdivision, aCollisionPointSpacing, aMaxContactLength,
         aInRunup, aInertialDampingWeight, aSolverGravityWeight, aRestShapeEnvelopeWeight, aRestScaleEnvelopeWeight,
         aPressureEnvelopeWeight, aSurfaceTensionEnvelopeWeight, aFiberExcitationWeight, aIntegratorHistoryWeight, aRunupInertialLaw, aSolverTeleport, aEnableDampingProbes, aGlueEnvelopeWeight,
-        aNumericalDampingWeight, aNumericalDamping,
+        aNumericalDampingWeight, aFieldEnvelopeWeight, aNumericalDamping,
         aInertialDampingRemapMin, aInertialDampingRemapMax, aInCache,
         aInGeo, aInAttachment, aInSets, aInOverrides, aInProbes, aInLinks
     };

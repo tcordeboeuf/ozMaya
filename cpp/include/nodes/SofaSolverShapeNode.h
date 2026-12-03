@@ -103,7 +103,8 @@ public:
     static MObject  aRunupInertialLaw;         // 0 FEMSolver (default), 1 reference (comparisons only)
     static MObject  aEnableDampingProbes;      // tSolverRunup.enableDampingProbes (default on when no runup)
     static MObject  aGlueEnvelopeWeight;       // tSolverRunup.oGlueEnvelopeWeight: multiplies the contact glue of every body
-    static MObject  aNumericalDampingWeight;   // tSolverRunup.oNumericalDampingWeight: numericalDamping goes from 1 (weight 0) to its value (last child of iRunup)
+    static MObject  aNumericalDampingWeight;   // tSolverRunup.oNumericalDampingWeight: numericalDamping goes from 1 (weight 0) to its value
+    static MObject  aFieldEnvelopeWeight;      // tSolverRunup.oFieldEnvelopeWeight: multiplies every field force (last child of iRunup)
     static MObject  aSolverTeleport;           // first step (start frame -> start frame + 1) with 1 substep
 
     // Simulation cache: iCache <- tCache.oCache (0 / unconnected = no cache). The frames live in the tCache node.

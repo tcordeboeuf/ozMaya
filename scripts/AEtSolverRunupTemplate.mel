@@ -3,7 +3,7 @@
 // A multiplier is ignored while its affect flag is on (runupWeight is used): dimmed
 global proc AEtSolverRunupDim(string $nodeName)
 {
-    string $pairs[] = {"affectInertialDamping", "inertialDampingMultiplier", "affectSolverGravity", "solverGravityMultiplier", "affectRestShapeEnvelope", "restShapeEnvelopeMultiplier", "affectRestScaleEnvelope", "restScaleEnvelopeMultiplier", "affectPressureEnvelope", "pressureEnvelopeMultiplier", "affectSurfaceTensionEnvelope", "surfaceTensionEnvelopeMultiplier", "affectFiberExcitation", "fiberExcitationMultiplier", "affectIntegratorHistory", "integratorHistoryMultiplier", "affectGlueEnvelope", "glueEnvelopeMultiplier", "affectNumericalDamping", "numericalDampingMultiplier"};
+    string $pairs[] = {"affectInertialDamping", "inertialDampingMultiplier", "affectSolverGravity", "solverGravityMultiplier", "affectRestShapeEnvelope", "restShapeEnvelopeMultiplier", "affectRestScaleEnvelope", "restScaleEnvelopeMultiplier", "affectPressureEnvelope", "pressureEnvelopeMultiplier", "affectSurfaceTensionEnvelope", "surfaceTensionEnvelopeMultiplier", "affectFiberExcitation", "fiberExcitationMultiplier", "affectIntegratorHistory", "integratorHistoryMultiplier", "affectGlueEnvelope", "glueEnvelopeMultiplier", "affectNumericalDamping", "numericalDampingMultiplier", "affectFieldEnvelope", "fieldEnvelopeMultiplier"};
     for ($i = 0; $i < size($pairs); $i += 2)
         editorTemplate -dimControl $nodeName $pairs[$i + 1] `getAttr ($nodeName + "." + $pairs[$i])`;
 }
@@ -54,6 +54,10 @@ global proc AEtSolverRunupTemplate(string $nodeName)
             // Newton predictor: weight 0 = numericalDamping 1 (Newton from x_n), 1 = the numericalDamping attribute
             editorTemplate -addControl "affectNumericalDamping" "AEtSolverRunupDim";
             editorTemplate -addControl "numericalDampingMultiplier";
+            editorTemplate -addSeparator;
+            // fields (fem -field): the force of every field times the weight (scene tool, not in the rig)
+            editorTemplate -addControl "affectFieldEnvelope" "AEtSolverRunupDim";
+            editorTemplate -addControl "fieldEnvelopeMultiplier";
         editorTemplate -endLayout;
 
         // every body inertialDamping clamped to [min, max]

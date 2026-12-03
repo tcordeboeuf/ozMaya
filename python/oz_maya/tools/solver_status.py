@@ -19,6 +19,7 @@ _RUNUP_CHANNELS = (
     ("affectIntegratorHistory", "integratorHistoryMultiplier", "history"),
     ("affectGlueEnvelope", "glueEnvelopeMultiplier", "glue"),
     ("affectNumericalDamping", "numericalDampingMultiplier", "numerical"),
+    ("affectFieldEnvelope", "fieldEnvelopeMultiplier", "fields"),
 )
 _SEPARATOR = "     "
 

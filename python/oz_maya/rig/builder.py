@@ -36,6 +36,19 @@ def load_plugin():
 
 
 _SOLVER_WIDE_TYPES = ("tSolverTransform", "tSolverDraw", "tSolverRunup", "tCache", "tAttributeOverride")
+# Fields are a scene tool, not a rig part (docs/dev/decisions.rst): a rig file never holds a tFieldAdaptor; the scene keeps its
+# fields (fem -field) wired as they are
+FIELD_TYPE = "tFieldAdaptor"
+
+
+def _field_label(found):
+    """'adaptor (field -> bodies)' of a scanned tFieldAdaptor."""
+    return "{} ({} -> {})".format(scene.short(found.node), found.refs.get("field"), ", ".join(found.refs.get("bodies") or []))
+
+
+def _field_node_label(node):
+    """'id (field -> bodies)' of a tFieldAdaptor rig node read from a file."""
+    return "{} ({} -> {})".format(node.id, node.refs.get("field"), ", ".join(node.refs.get("bodies") or []))
 
 
 def selected_meshes():
@@ -80,7 +93,7 @@ class Builder(RigModel):
     # -------------------------------------------------------------------
 
     def retrieve_from_scene(self, solvers=None, meshes=None, selection=False, categories=None, invert=False,
-                            store_points=True, report=None):
+                            store_points=True, report=None, fields=False):
         """
         Read the rig of the open scene at the start frame.
         :param solvers: tSolverTransform names, every solver when None.
@@ -89,6 +102,7 @@ class Builder(RigModel):
         :param categories: Categories (base.CATEGORIES) and aspects (base.ASPECTS) kept, everything when None.
         :param invert: Keep what the filters reject.
         :param store_points: Store the rest geometry of the meshes and curves (interpolated maps, geometry created again).
+        :param fields: Also read the tFieldAdaptor nodes (rebuild, merge_solvers); off: fields are a scene tool, noted, not read.
         :return: Report.
         """
         report = report or Report()
@@ -98,6 +112,12 @@ class Builder(RigModel):
             if not meshes:
                 raise RuntimeError("Nothing selected")
         found = fem_reader.scan(solvers, report)
+        if not fields:
+            left = [f for f in found if f.type == FIELD_TYPE]
+            if left:
+                found = [f for f in found if f.type != FIELD_TYPE]
+                report.note("fields are a scene tool, not in the rig: {} field(s) left in the scene: {}".format(
+                    len(left), "; ".join(_field_label(f) for f in left)))
         xforms = [f.node for f in found if f.type == "tSolverTransform"]
         start = _start_frame(xforms[0]) if xforms else cmds.playbackOptions(query=True, minTime=True)
         ids = solver_ids(xforms)
@@ -154,6 +174,20 @@ class Builder(RigModel):
             self.strip_aspects(categories)
         report.note("retrieved {}".format(self.stats()))
         return report
+
+    def load(self, meta, meshes, nodes, report=None, extras=None):
+        """RigModel.load, without the tFieldAdaptor nodes of a rig written before fields left the rig (each one noted)."""
+        RigModel.load(self, meta, meshes, nodes, report, extras)
+        dropped = [n for n in self.nodes if n.TYPE == FIELD_TYPE]
+        if dropped:
+            self.nodes = [n for n in self.nodes if n.TYPE != FIELD_TYPE]
+            text = ("the rig holds {} field(s) (written before fields left the rig): ignored, fields are a scene tool "
+                    "(fem -field): {}".format(len(dropped), "; ".join(_field_node_label(n) for n in dropped)))
+            if report is not None:
+                report.note(text)
+            else:
+                cmds.warning(text)
+        return self
 
     def store_geometry(self, store_points=True, report=None):
         """Read the rest geometry of every mesh / curve the nodes refer to (and the meshes of their maps)."""

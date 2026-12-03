@@ -16,7 +16,7 @@ XFORM_CHANNELS = ("tx", "ty", "tz", "rx", "ry", "rz", "sx", "sy", "sz")
 RUNUP_ATTRS = ("runupWeight", "affectInertialDamping", "affectSolverGravity", "affectRestShapeEnvelope",
                "affectRestScaleEnvelope", "affectPressureEnvelope", "affectSurfaceTensionEnvelope",
                "affectFiberExcitation", "affectIntegratorHistory", "affectGlueEnvelope", "affectNumericalDamping",
-               "runupInertialLaw")
+               "affectFieldEnvelope", "runupInertialLaw")
 _TRS_ATTRS = ("translate", "rotate", "scale", "rotateOrder") + XFORM_CHANNELS + (
     "translateX", "translateY", "translateZ", "rotateX", "rotateY", "rotateZ", "scaleX", "scaleY", "scaleZ")
 # tCache attributes that are not settings: the file of its frames and the internal revision

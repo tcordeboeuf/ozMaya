@@ -68,6 +68,8 @@ public:
     static MObject aGlueEnvelopeMultiplier;
     static MObject aAffectNumericalDamping;   // sofaSolverShape.numericalDamping goes from 1 (weight 0) to its value; after the glue
     static MObject aNumericalDampingMultiplier;
+    static MObject aAffectFieldEnvelope;      // every field force (fem -field) times the weight; after the numerical damping
+    static MObject aFieldEnvelopeMultiplier;
 
     // inertialDamping remap of every body of the scene: d -> clamp(d, min, max) (keyable, default 0 / 1 = unchanged)
     static MObject aInertialDampingRemapMin;
@@ -94,7 +96,8 @@ public:
     static MObject aOutSolverTeleport;
     static MObject aOutEnableDampingProbes;
     static MObject aOutGlueEnvelopeWeight;   // appended after the plain values (sofaSolverShape.iGlueEnvelopeWeight)
-    static MObject aOutNumericalDampingWeight;   // appended at the END of the compound (sofaSolverShape.iNumericalDampingWeight)
+    static MObject aOutNumericalDampingWeight;   // appended after the glue (sofaSolverShape.iNumericalDampingWeight)
+    static MObject aOutFieldEnvelopeWeight;      // appended at the END of the compound (sofaSolverShape.iFieldEnvelopeWeight)
 
 private:
     MCallbackId m_deleteCallback = 0;

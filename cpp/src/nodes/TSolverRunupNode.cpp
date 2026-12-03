@@ -68,6 +68,9 @@ MObject TSolverRunupNode::aOutGlueEnvelopeWeight;
 MObject TSolverRunupNode::aAffectNumericalDamping;
 MObject TSolverRunupNode::aNumericalDampingMultiplier;
 MObject TSolverRunupNode::aOutNumericalDampingWeight;
+MObject TSolverRunupNode::aAffectFieldEnvelope;
+MObject TSolverRunupNode::aFieldEnvelopeMultiplier;
+MObject TSolverRunupNode::aOutFieldEnvelopeWeight;
 
 // The runup values of one kind: its affect flag, its multiplier, its output weight and its draw label
 struct RunupChannel { const MObject* affect; const MObject* multiplier; const MObject* out; const char* label; };
@@ -89,6 +92,9 @@ static const RunupChannel kGlueChannel = {&TSolverRunupNode::aAffectGlueEnvelope
 // The numerical damping channel follows it (last child): weight 0 = numericalDamping 1 (Newton from x_n), 1 = the attribute
 static const RunupChannel kNumericalDampingChannel = {&TSolverRunupNode::aAffectNumericalDamping, &TSolverRunupNode::aNumericalDampingMultiplier,
                                                       &TSolverRunupNode::aOutNumericalDampingWeight, "numerical"};
+// The field channel is the last child: the force of every field (fem -field, tFieldAdaptor) times the weight
+static const RunupChannel kFieldChannel = {&TSolverRunupNode::aAffectFieldEnvelope, &TSolverRunupNode::aFieldEnvelopeMultiplier,
+                                           &TSolverRunupNode::aOutFieldEnvelopeWeight, "fields"};
 
 static double clamp01(double v) { return std::min(1.0, std::max(0.0, v)); }
 
@@ -117,6 +123,7 @@ MStatus TSolverRunupNode::compute(const MPlug& plug, MDataBlock& data)
     out.child(aOutEnableDampingProbes).setBool(data.inputValue(aEnableDampingProbes).asBool());
     out.child(*kGlueChannel.out).setDouble(channelWeight(data, kGlueChannel, runup));
     out.child(*kNumericalDampingChannel.out).setDouble(channelWeight(data, kNumericalDampingChannel, runup));
+    out.child(*kFieldChannel.out).setDouble(channelWeight(data, kFieldChannel, runup));
     out.setClean();
     data.setClean(aOutRunup);
     return MS::kSuccess;
@@ -152,6 +159,7 @@ MStatus TSolverRunupNode::initialize()
     CHECK_MSTATUS_AND_RETURN_IT(addFlag(aAffectIntegratorHistory,      "affectIntegratorHistory",      "aih"));
     CHECK_MSTATUS_AND_RETURN_IT(addFlag(aAffectGlueEnvelope,           "affectGlueEnvelope",           "age"));
     CHECK_MSTATUS_AND_RETURN_IT(addFlag(aAffectNumericalDamping,       "affectNumericalDamping",       "andp"));
+    CHECK_MSTATUS_AND_RETURN_IT(addFlag(aAffectFieldEnvelope,          "affectFieldEnvelope",          "afen"));
 
     // hidden: law of the inertialDamping runup. 0 = FEMSolver (q = r (1 - d) on a body with attachments), 1 = Reference (d_eff = r d)
     {
@@ -197,6 +205,7 @@ MStatus TSolverRunupNode::initialize()
     CHECK_MSTATUS_AND_RETURN_IT(addMultiplier(aIntegratorHistoryMultiplier,      "integratorHistoryMultiplier",      "ihm"));
     CHECK_MSTATUS_AND_RETURN_IT(addMultiplier(aGlueEnvelopeMultiplier,           "glueEnvelopeMultiplier",           "gem"));
     CHECK_MSTATUS_AND_RETURN_IT(addMultiplier(aNumericalDampingMultiplier,       "numericalDampingMultiplier",       "ndm"));
+    CHECK_MSTATUS_AND_RETURN_IT(addMultiplier(aFieldEnvelopeMultiplier,          "fieldEnvelopeMultiplier",          "flem"));
 
     // inertialDamping remap of every body: d -> clamp(d, min, max), e.g. min 0.5 = every damping below 0.5 is 0.5
     {
@@ -248,6 +257,7 @@ MStatus TSolverRunupNode::initialize()
     CHECK_MSTATUS_AND_RETURN_IT(outChild(aOutEnableDampingProbes,          "oEnableDampingProbes",          "oedp", MFnNumericData::kBoolean));
     CHECK_MSTATUS_AND_RETURN_IT(outChild(aOutGlueEnvelopeWeight,           "oGlueEnvelopeWeight",           "ogew", MFnNumericData::kDouble));
     CHECK_MSTATUS_AND_RETURN_IT(outChild(aOutNumericalDampingWeight,       "oNumericalDampingWeight",       "ondw", MFnNumericData::kDouble));
+    CHECK_MSTATUS_AND_RETURN_IT(outChild(aOutFieldEnvelopeWeight,          "oFieldEnvelopeWeight",          "oflw", MFnNumericData::kDouble));
     {
         MFnCompoundAttribute fnComp;
         aOutRunup = fnComp.create("oRunup", "oRu", &status);
@@ -261,6 +271,7 @@ MStatus TSolverRunupNode::initialize()
         fnComp.addChild(aOutEnableDampingProbes);
         fnComp.addChild(aOutGlueEnvelopeWeight);
         fnComp.addChild(aOutNumericalDampingWeight);
+        fnComp.addChild(aOutFieldEnvelopeWeight);
         fnComp.setStorable(false); fnComp.setWritable(false); fnComp.setHidden(true);
         CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aOutRunup));
     }
@@ -274,6 +285,8 @@ MStatus TSolverRunupNode::initialize()
     attributeAffects(*kGlueChannel.multiplier, aOutRunup);
     attributeAffects(*kNumericalDampingChannel.affect, aOutRunup);
     attributeAffects(*kNumericalDampingChannel.multiplier, aOutRunup);
+    attributeAffects(*kFieldChannel.affect, aOutRunup);
+    attributeAffects(*kFieldChannel.multiplier, aOutRunup);
     MObject inputs[] = {aRunupWeight, aRunupInertialLaw, aInertialDampingRemapMin, aInertialDampingRemapMax, aSolverTeleport, aEnableDampingProbes};
     for (auto& in : inputs)
         attributeAffects(in, aOutRunup);
