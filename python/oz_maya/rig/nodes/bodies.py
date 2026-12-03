@@ -24,6 +24,8 @@ from .base import SOLVER_REF, RigNode, register
 from oz.rig.model import bodies as _model
 
 TET_TYPE_BCC = 2
+# hidden group of the static user tet mesh copies an import makes (fem -userTetMesh feeds tTets.iTet with them)
+USER_TET_GROUP = "oz_user_tet_meshes"
 # tTets.region[r] children (regions of a cut fat or tissue meshed separately): rig key -> attribute
 _REGION_ATTRS = (("enable", "regionEnable"), ("tet_size", "regionTetSize"),
                  ("surface_refinement", "regionSurfaceRefinement"),
@@ -1150,6 +1152,14 @@ class TetsNode(_model.TetsNode, RigNode):
         temp = scene.create_mesh(user_tets, user_tets["name"].replace(":", "_").replace("|", "_") + "_import")
         scene.run_fem("-userTetMesh {}".format(scene.quote([ctx.scene_name(mesh), temp])))
         cmds.delete(temp)
+        # the static copy feeds tTets.iTet only: hidden, under one group, so that the tissue shows its own tets (a shown copy over
+        # the muscle looks like user tets that stay after iTet is disconnected)
+        copies = scene.sources(node + ".iTet")
+        if copies:
+            copy = cmds.listRelatives(copies[0].split(".")[0], parent=True, fullPath=True)[0]
+            group = USER_TET_GROUP if cmds.objExists(USER_TET_GROUP) else cmds.group(empty=True, world=True, name=USER_TET_GROUP)
+            cmds.setAttr(group + ".visibility", False)
+            cmds.parent(copy, group)
 
 
 @register
