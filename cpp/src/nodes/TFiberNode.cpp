@@ -140,6 +140,19 @@ MStatus TFiberNode::compute(const MPlug& plug, MDataBlock& data)
                 layer.loa_dyn_raw        = loa->dyn_raw;
                 layer.loa_output_min     = loa->output_min;
                 layer.loa_output_max     = loa->output_max;
+                layer.loa_substep        = loa->substep;
+                if (loa->substep)
+                {
+                    layer.loa_prev_raw            = loa->hermite[0];
+                    layer.loa_prev_pos_excitation = loa->hermite[1];
+                    layer.loa_prev_dyn_raw        = loa->hermite[2];
+                    layer.loa_tan0_raw            = loa->hermite[3];
+                    layer.loa_tan0_pos_excitation = loa->hermite[4];
+                    layer.loa_tan0_dyn_raw        = loa->hermite[5];
+                    layer.loa_tan1_raw            = loa->hermite[6];
+                    layer.loa_tan1_pos_excitation = loa->hermite[7];
+                    layer.loa_tan1_dyn_raw        = loa->hermite[8];
+                }
             }
         }
     }

@@ -8,6 +8,8 @@
 
 #include "OzSimTools.h"
 
+#include <unordered_map>
+
 // tLineOfAction: drives the excitation of one or more tFiber from the length variation of one or
 // more curves (position / velocity / acceleration). The law (raw signal r, Ratio remap) lives in OzSim.dll (control tool),
 // the node collects the curve lengths and emits. The gain and the activation law live in the solver.
@@ -42,6 +44,11 @@ public:
     static MObject  aZeroExcitationRatio; // zeroExcitationRatio / laZR  >= 0, default 0 = off (remap: rho of zero excitation)
     static MObject  aOutputMin;       // outputMin / laOMn  [0, 1], default 0: setRange of the output, value at 0
     static MObject  aOutputMax;       // outputMax / laOMx  [0, 1], default 1: setRange of the output, value at 1
+    // Shaping of the drive (OzSim 0.47, docs/theory/fibers.rst "Anticipation"): all 0 = the law of 0.46
+    static MObject  aAnticipation;    // anticipation / laAn  frames >= 0, default 0: the drive is the max of the next frames
+    static MObject  aActivationTime;  // activationTime / laAT  frames >= 0, default 0: first-order rise
+    static MObject  aDeactivationTime; // deactivationTime / laDT  frames >= 0, default 0: first-order fall
+    static MObject  aSmoothSubsteps;  // smoothSubsteps / laSS  bool, default off: Hermite of the drive inside the frame
     static MObject  aCurves;          // curves / cRv  array of worldSpace nurbsCurve
     static MObject  aSolverParams;    // iSolverParams / isp
     static MObject  aIntegrator;      // iIntegrator / iInt  solver integrator (3 = QuasiStatic: vel = acc = 0)
@@ -72,6 +79,11 @@ private:
     bool m_toolWarned = false;   // tool missing or refused (old OzSim.dll, struct_size): warned once per node
     bool m_curvesWarned = false; // curve list refused by oz_curves_length (or a curve unreadable): warned once per node
     static int sampleLength(void* user, int frame, double* values, int n_values);
+    // Lengths (cm) served to the tool at other frames, kept while the shaping reads the neighbouring frames: cleared when the
+    // freshly evaluated current frame differs from the kept one (the animation changed), at the start frame and when the
+    // shaping is off
+    std::unordered_map<int, double> m_lengthCache;
+    bool m_cacheLengths = false;
 
     // Total curve length (cm) evaluated in the context of `frame`
     bool curvesLengthAtFrame(int frame, double& out);   // false when the curve list is refused (no length)

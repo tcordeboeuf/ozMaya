@@ -107,6 +107,10 @@ MObject TLineOfActionNode::aFullExcitationRatio;
 MObject TLineOfActionNode::aZeroExcitationRatio;
 MObject TLineOfActionNode::aOutputMin;
 MObject TLineOfActionNode::aOutputMax;
+MObject TLineOfActionNode::aAnticipation;
+MObject TLineOfActionNode::aActivationTime;
+MObject TLineOfActionNode::aDeactivationTime;
+MObject TLineOfActionNode::aSmoothSubsteps;
 MObject TLineOfActionNode::aOutExcitation;
 MObject TLineOfActionNode::aCurves;
 MObject TLineOfActionNode::aSolverParams;
@@ -143,8 +147,19 @@ TLineOfActionNode::~TLineOfActionNode()
 int TLineOfActionNode::sampleLength(void* user, int frame, double* values, int n_values)
 {
     if (n_values < OZ_LOA_C_COUNT) return 0;
+    TLineOfActionNode* node = static_cast<TLineOfActionNode*>(user);
+    if (node->m_cacheLengths)
+    {
+        auto it = node->m_lengthCache.find(frame);
+        if (it != node->m_lengthCache.end()) { values[OZ_LOA_C_LENGTH] = it->second; return 1; }
+    }
     double length = 0.0;
-    if (!static_cast<TLineOfActionNode*>(user)->curvesLengthAtFrame(frame, length)) return 0;   // refused: sample absent
+    if (!node->curvesLengthAtFrame(frame, length)) return 0;   // refused: sample absent
+    if (node->m_cacheLengths)
+    {
+        if (node->m_lengthCache.size() > 100000) node->m_lengthCache.clear();
+        node->m_lengthCache[frame] = length;
+    }
     values[OZ_LOA_C_LENGTH] = length;
     return 1;
 }
@@ -286,6 +301,23 @@ MStatus TLineOfActionNode::compute(const MPlug& plug, MDataBlock& data)
     settings[OZ_LOA_S_OUTPUT_MAX]      = (double)data.inputValue(aOutputMax).asFloat();
     settings[OZ_LOA_S_WORLD_SCALE]     = (double)worldScale;
     settings[OZ_LOA_S_QUASI_STATIC]    = quasiStatic ? 1.0 : 0.0;
+    settings[OZ_LOA_S_ANTICIPATION]      = (double)data.inputValue(aAnticipation).asFloat();
+    settings[OZ_LOA_S_ACTIVATION_TIME]   = (double)data.inputValue(aActivationTime).asFloat();
+    settings[OZ_LOA_S_DEACTIVATION_TIME] = (double)data.inputValue(aDeactivationTime).asFloat();
+    settings[OZ_LOA_S_SMOOTH_SUBSTEPS]   = data.inputValue(aSmoothSubsteps).asBool() ? 1.0 : 0.0;
+
+    // The shaping reads the neighbouring frames: their lengths are kept while it is on (sampleLength). The kept length of the
+    // current frame must be the fresh one, else the animation changed and every kept length is dropped; the start frame starts over.
+    m_cacheLengths = curvesOk && (settings[OZ_LOA_S_ANTICIPATION] > 0.0 || settings[OZ_LOA_S_ACTIVATION_TIME] > 0.0
+                                  || settings[OZ_LOA_S_DEACTIVATION_TIME] > 0.0 || settings[OZ_LOA_S_SMOOTH_SUBSTEPS] != 0.0);
+    if (!m_cacheLengths || curFrame <= startFrame)
+        m_lengthCache.clear();
+    if (m_cacheLengths)
+    {
+        auto it = m_lengthCache.find(curFrame);
+        if (it != m_lengthCache.end() && it->second != lengthUi) m_lengthCache.clear();
+        m_lengthCache[curFrame] = lengthUi;
+    }
 
     OzToolInput in = {};
     in.kind              = OZ_TOOL_LINE_OF_ACTION;
@@ -349,6 +381,8 @@ MStatus TLineOfActionNode::compute(const MPlug& plug, MDataBlock& data)
     out->dyn_raw        = (float)v[OZ_LOA_V_DYN_RAW];
     out->output_min     = (float)settings[OZ_LOA_S_OUTPUT_MIN];
     out->output_max     = (float)settings[OZ_LOA_S_OUTPUT_MAX];
+    out->substep        = v[OZ_LOA_V_SUBSTEP] != 0.0 ? 1 : 0;
+    for (int i = 0; i < 9; ++i) out->hermite[i] = out->substep ? (float)v[OZ_LOA_V_PREV_RAW + i] : 0.f;
 
     data.outputValue(aOutData).setMPxData(out);
     data.setClean(aOutData);
@@ -442,6 +476,31 @@ MStatus TLineOfActionNode::initialize()
     fnNum.setStorable(true); fnNum.setKeyable(true);
     CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aOutputMax));
 
+    // Shaping of the drive (docs/theory/fibers.rst, "Anticipation"): the muscle contracts before the curve shortens and relaxes
+    // after it lengthens. Frames; all 0 = the law without shaping.
+    aAnticipation = fnNum.create("anticipation", "laAn", MFnNumericData::kFloat, 0.0, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    fnNum.setMin(0.0); fnNum.setSoftMax(6.0);
+    fnNum.setStorable(true); fnNum.setKeyable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aAnticipation));
+
+    aActivationTime = fnNum.create("activationTime", "laAT", MFnNumericData::kFloat, 0.0, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    fnNum.setMin(0.0); fnNum.setSoftMax(4.0);
+    fnNum.setStorable(true); fnNum.setKeyable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aActivationTime));
+
+    aDeactivationTime = fnNum.create("deactivationTime", "laDT", MFnNumericData::kFloat, 0.0, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    fnNum.setMin(0.0); fnNum.setSoftMax(8.0);
+    fnNum.setStorable(true); fnNum.setKeyable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aDeactivationTime));
+
+    aSmoothSubsteps = fnNum.create("smoothSubsteps", "laSS", MFnNumericData::kBoolean, false, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    fnNum.setStorable(true); fnNum.setKeyable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aSmoothSubsteps));
+
     aCurves = fnTyped.create("curves", "cRv", MFnData::kNurbsCurve, MObject::kNullObj, &status);
     CHECK_MSTATUS_AND_RETURN_IT(status);
     fnTyped.setArray(true);
@@ -495,6 +554,7 @@ MStatus TLineOfActionNode::initialize()
 
     MObject inputs[] = {aMaxExcitation, aStretchBias, aPosSensitivity, aVelSensitivity, aAccSensitivity,
                         aMode, aRestExcitation, aFullExcitationRatio, aZeroExcitationRatio, aOutputMin, aOutputMax,
+                        aAnticipation, aActivationTime, aDeactivationTime, aSmoothSubsteps,
                         aCurves, aSolverParams, aIntegrator};
     for (auto& in : inputs)
     {

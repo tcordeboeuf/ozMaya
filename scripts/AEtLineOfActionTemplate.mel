@@ -58,6 +58,13 @@ global proc AEtLineOfActionTemplate(string $nodeName)
             editorTemplate -addControl "accSensitivity";
         editorTemplate -endLayout;
 
+        editorTemplate -beginLayout "Anticipation" -collapse 0;
+            editorTemplate -addControl "anticipation";
+            editorTemplate -addControl "activationTime";
+            editorTemplate -addControl "deactivationTime";
+            editorTemplate -addControl "smoothSubsteps";
+        editorTemplate -endLayout;
+
         editorTemplate -beginLayout "Output Range" -collapse 0;
             editorTemplate -addControl "outputMin";
             editorTemplate -addControl "outputMax";
