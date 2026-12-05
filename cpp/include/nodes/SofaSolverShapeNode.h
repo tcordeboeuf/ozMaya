@@ -82,6 +82,7 @@ public:
     static MObject  aCollisionPointSpacing;
     static MObject  aMaxContactLength;
     static MObject  aNumericalDamping;   ///< free-body predictor of the Newton: 0.1 default, 1 = Newton from x_n (live, keyable)
+    static MObject  aInertialDampSubstep;   ///< clamp of the Hermite bone interpolation of the substeps: 3 default, min 1 (live, keyable)
 
     // Runup input: compound iRunup <- tSolverRunup.oRunup. One weight in [0, 1] per kind of value, computed by tSolverRunup
     // (affect ? runupWeight : multiplier); unconnected = 1 everywhere = no runup.
