@@ -35,4 +35,8 @@ public:
     float dyn_raw            = 0.f;     // remap: 2 * (velSens 0.01 v + accSens 1e-4 acc)
     float output_min         = 0.f;     // setRange of the [0, 1] excitation: value at 0 (tLineOfAction.outputMin)
     float output_max         = 1.f;     // value at 1 (tLineOfAction.outputMax)
+    // Hermite of the drive inside the frame (tLineOfAction.smoothSubsteps, OzSim 0.47): substep 1 = hermite holds the drive at the
+    // previous frame (raw, pos_excitation, dyn_raw), the tangents at the previous frame and at the current frame (per frame)
+    int   substep            = 0;
+    float hermite[9]         = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
 };

@@ -22,6 +22,8 @@ void LineOfActionData::copy(const MPxData& other)
     dyn_raw        = o.dyn_raw;
     output_min     = o.output_min;
     output_max     = o.output_max;
+    substep        = o.substep;
+    for (int i = 0; i < 9; ++i) hermite[i] = o.hermite[i];
 }
 
 MStatus LineOfActionData::readASCII(const MArgList&, unsigned int&)  { return MS::kSuccess; }

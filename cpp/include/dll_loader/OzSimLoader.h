@@ -17,7 +17,7 @@ namespace oz_sim_loader
     void unload();
     bool is_loaded();
 
-    // All or none: load() resolves every pointer below and accepts OzSim 0.46 or a later minor of the same major
+    // All or none: load() resolves every pointer below and accepts OzSim 0.47 or a later minor of the same major
     // (OzSimVersion.h), so is_loaded() is the only
     // check a caller needs (the pointers are null again after unload: a node destroyed after uninitializePlugin must
     // test is_loaded() before any call). The oz_sim_replay_* / other oz_sim_study_* entries are not loaded (ozsim only).
