@@ -52,6 +52,7 @@ MObject SofaSolverShapeNode::aSolverKind;
 MObject SofaSolverShapeNode::aMaxNewtonIterations;
 MObject SofaSolverShapeNode::aSolverToleranceFactor;
 MObject SofaSolverShapeNode::aNumericalDamping;
+MObject SofaSolverShapeNode::aInertialDampSubstep;
 MObject SofaSolverShapeNode::aLogSteps;
 MObject SofaSolverShapeNode::aStiffnessDamping;
 MObject SofaSolverShapeNode::aMassDamping;
@@ -501,6 +502,15 @@ MStatus SofaSolverShapeNode::initialize()
     fnNum.setKeyable(true); fnNum.setStorable(true);
     CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aNumericalDamping));
 
+    // inertialDampSubstep: the bones move in the substeps along a cubic Hermite whose frame-boundary velocities (history-only
+    // BDF2) are clamped per vertex to this factor times the frame's chord; the inertial damping carrier then sees no kink at
+    // the frame starts (live, keyable; docs/theory/time_integration.rst, "Sub-steps"). Without substeps it changes nothing.
+    aInertialDampSubstep = fnNum.create("inertialDampSubstep", "idsb", MFnNumericData::kDouble, 3.0, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    fnNum.setMin(1.0); fnNum.setSoftMax(5.0);
+    fnNum.setKeyable(true); fnNum.setStorable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aInertialDampSubstep));
+
     // 10 = reference default: sudden loads (restScale, pressure) need it on soft bodies
     aMaxNewtonIterations = fnNum.create("maxNewtonIterations", "newt", MFnNumericData::kInt, 10, &status);
     CHECK_MSTATUS_AND_RETURN_IT(status);
@@ -606,7 +616,7 @@ MStatus SofaSolverShapeNode::initialize()
         aCollisionSubdivision, aCollisionPointSpacing, aMaxContactLength,
         aInRunup, aInertialDampingWeight, aSolverGravityWeight, aRestShapeEnvelopeWeight, aRestScaleEnvelopeWeight,
         aPressureEnvelopeWeight, aSurfaceTensionEnvelopeWeight, aFiberExcitationWeight, aIntegratorHistoryWeight, aRunupInertialLaw, aSolverTeleport, aEnableDampingProbes, aGlueEnvelopeWeight,
-        aNumericalDampingWeight, aFieldEnvelopeWeight, aNumericalDamping,
+        aNumericalDampingWeight, aFieldEnvelopeWeight, aNumericalDamping, aInertialDampSubstep,
         aInertialDampingRemapMin, aInertialDampingRemapMax, aInCache,
         aInGeo, aInAttachment, aInSets, aInOverrides, aInProbes, aInLinks
     };

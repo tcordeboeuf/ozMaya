@@ -420,6 +420,7 @@ struct SofaSolverShapeNode::Evaluation
         framePar.inertial_damping_remap_max      = data.inputValue(aInertialDampingRemapMax).asDouble();
         framePar.glue_envelope_weight            = data.inputValue(aGlueEnvelopeWeight).asDouble();
         framePar.numerical_damping               = data.inputValue(aNumericalDamping).asDouble();   // live, not in the signature
+        framePar.inertial_damp_substep           = data.inputValue(aInertialDampSubstep).asDouble();   // live: Hermite clamp of the bones
         framePar.numerical_damping_weight        = data.inputValue(aNumericalDampingWeight).asDouble();
         framePar.field_envelope_weight           = data.inputValue(aFieldEnvelopeWeight).asDouble();   // live, multiplies the field forces
         // The damping probes switch is not a frame parameter (0.19): it goes to OzSimOverlayInput.enable_damping_probes
