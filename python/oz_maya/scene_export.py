@@ -4,9 +4,10 @@ the animation and the start-frame recordings of a Maya scene, import_scene() reb
 oz.scene are re-exported here.
 """
 import os
+import struct
 
 from oz import container
-from oz.scene import SCENE_FORMAT, _namespace, baked_points, open_scene, read_scene, rig_payload  # noqa: F401 (re-exported)
+from oz.scene import SCENE_FORMAT, SOURCES_FORMAT, _namespace, baked_points, open_scene, read_scene, rig_payload  # noqa: F401 (re-exported)
 from .rig._maya import cmds, mel, om
 
 
@@ -139,10 +140,12 @@ def _curve_samples(payload, frames, report=None):
     return samples
 
 
-def _bake_bones(builders, frames):
+def _bake_bones(builders, frames, objects=None):
     """{bone mesh: baked entry}, only the bones whose world points change over the frames. Each worldMesh is evaluated
     once per frame; a frame whose object points and world matrix are those of the first frame repeats its values, so the
-    world points and normals are computed only for the frames that differ (the normals only for a mesh that moves)."""
+    world points and normals are computed only for the frames that differ (the normals only for a mesh that moves).
+    objects: a dict filled, for every baked mesh, with what Maya evaluated per frame (an animation source is written and proved
+    from it): {"points": [frame][(x, y, z)] object points, "matrices": [frame][16] world matrix, "counts", "connects", "shape"}."""
     from .rig import scene as rig_scene
     plugs = {}
     for builder in builders:
@@ -171,6 +174,7 @@ def _bake_bones(builders, frames):
     # per mesh: the first frame (object points, matrix, mesh data, world points) and, per frame, None when the frame
     # repeats the first one, else (matrix, world points, object normals)
     first, sampled = {}, dict((mesh, []) for mesh in found)
+    evaluated = dict((mesh, ([], [])) for mesh in found) if objects is not None else None
     unit = om.MTime.uiUnit()
     for frame in range(int(frames[0]), int(frames[1]) + 1):
         context = om.MDGContext(om.MTime(frame, unit))
@@ -181,6 +185,9 @@ def _bake_bones(builders, frames):
                 matrix = _matrix(matrix_plug.asMObject())
                 points = om.MFnMesh(data).getPoints()
                 key = [(p.x, p.y, p.z) for p in points]
+                if evaluated is not None:
+                    evaluated[mesh][0].append(key)
+                    evaluated[mesh][1].append(matrix)
                 if mesh not in first:
                     first[mesh] = (key, matrix, data, _world_points(points, matrix))
                     sampled[mesh].append(None)
@@ -203,6 +210,10 @@ def _bake_bones(builders, frames):
             # positions, so a bone that only translates can differ by float rounding too: its normals are then baked per frame as well
             if any(n != world_normals[0] for n in world_normals[1:]):
                 baked[mesh]["normals"] = world_normals
+            if objects is not None:
+                counts, connects = om.MFnMesh(data).getVertices()
+                objects[mesh] = {"points": evaluated[mesh][0], "matrices": evaluated[mesh][1], "counts": list(counts),
+                                 "connects": list(connects), "shape": om.MFnDagNode(found[mesh][0].node()).fullPathName()}
     return baked
 
 
@@ -582,7 +593,7 @@ def _bake_start(xforms, report):
     return baked
 
 
-def _animation(builders, frames, report=None):
+def _animation(builders, frames, report=None, objects=None):
     from .rig import scene as rig_scene
     keys, curves, transforms, rig_keys = {}, {}, {}, {}
     candidates = []
@@ -615,13 +626,161 @@ def _animation(builders, frames, report=None):
             keys[name] = found
             curves[name] = node_curves
     embedded = _embedded_meshes(builders, frames, report)
-    return {"keys": keys, "curves": curves, "transforms": transforms, "baked": _bake_bones(builders, frames),
+    return {"keys": keys, "curves": curves, "transforms": transforms, "baked": _bake_bones(builders, frames, objects),
             "body_inputs": _bake_body_inputs(builders, frames),
             "loa_curves": _bake_line_of_action_curves(builders, frames, report),
             "solvers": _solver_matrices(builders, frames), "embedded": embedded, "dag": _dag_transforms(embedded, frames)}
 
 
-def export_scene(path, solvers=None, frames=None, refs=None, report=None, bake=True):
+def _bits(values):
+    """The bytes of doubles: two lists are bit-identical when these are equal (-0.0 and 0.0 differ)."""
+    values = list(values)
+    return struct.pack("<%dd" % len(values), *values)
+
+
+def _relative(path, scene_path):
+    """Path of a source as stored in the scene: relative to the .ozscene when on the same drive, else absolute."""
+    try:
+        return os.path.relpath(os.path.abspath(path), os.path.dirname(os.path.abspath(scene_path))).replace("\\", "/")
+    except ValueError:
+        return os.path.abspath(path).replace("\\", "/")
+
+
+def _abc_name(mesh, used):
+    """Name of the transform of a baked mesh in the bones Alembic: the mesh name, '|' and ':' made '_', unique."""
+    base = mesh.split("|")[-1].replace(":", "_") or "mesh"
+    name, k = base, 1
+    while name in used:
+        k += 1
+        name = "{}_{}".format(base, k)
+    used.add(name)
+    return name
+
+
+def write_bones_abc(abc_path, objects, frames, fps):
+    """Writes the baked meshes `objects` (_bake_bones) into an Alembic file: each mesh in its own transform under the top, its
+    object points (Maya's floats) and one matrix per frame (Maya's world matrix, written as one matrix: read back bit for bit).
+    Returns {mesh: object path}."""
+    from oz import point_source
+    first, last = int(frames[0]), int(frames[1])
+    writer = point_source.AbcWriter(abc_path, fps, first)
+    paths, index, used = {}, {}, set()
+    try:
+        for mesh in sorted(objects):
+            o = objects[mesh]
+            name = _abc_name(mesh, used)
+            index[mesh] = writer.add_mesh(name, o["counts"], o["connects"], len(o["points"][0]), [c for m in o["matrices"] for c in m])
+            paths[mesh] = "/" + name
+        for k in range(last - first + 1):
+            for mesh in sorted(objects):
+                writer.write_frame(index[mesh], first + k, [c for p in objects[mesh]["points"][k] for c in p])
+    finally:
+        writer.close()
+    return paths
+
+
+def _alembic_candidates(objects, report):
+    """({mesh: (source id, object path)}, {source id: file}) of the baked meshes an AlembicNode drives (a direct connection to the
+    inMesh of the shape, else to a channel of its transform): the object of the file whose last name (without namespace) is the
+    mesh's, when it is unique."""
+    from oz import point_source
+    from .rig import scene as rig_scene
+    found, files, ids = {}, {}, {}
+    for mesh in sorted(objects):
+        shape = objects[mesh]["shape"]
+        nodes = cmds.listConnections(shape + ".inMesh", source=True, destination=False, type="AlembicNode") or []
+        if not nodes:
+            parent = (cmds.listRelatives(shape, parent=True, fullPath=True) or [None])[0]
+            nodes = (cmds.listConnections(parent, source=True, destination=False, type="AlembicNode") or []) if parent else []
+        if not nodes:
+            # one node between the file and the bone (a transformGeometry, a deformer): Maya computed the points, the file does not
+            # hold them, so the bone cannot be read from the file bit for bit
+            feeders = cmds.listConnections(shape + ".inMesh", source=True, destination=False) or []
+            meshes = [m for f in feeders for m in (cmds.listConnections(f, source=True, destination=False, shapes=True, type="mesh") or [])]
+            upstream = [a for m in meshes for a in (cmds.listConnections(m + ".inMesh", source=True, destination=False, type="AlembicNode") or [])]
+            if upstream:
+                report.warn("{}: fed by {} through {} (its points are computed by Maya, not read from the file): baked".format(
+                    mesh, upstream[0], feeders[0]))
+            continue
+        path = cmds.getAttr(nodes[0] + ".abc_File")
+        if not path or not os.path.isfile(path):
+            report.warn("{}: the Alembic file of {} is not found ({}): baked".format(mesh, nodes[0], path))
+            continue
+        if path not in ids:
+            ids[path] = "abc{}".format(len(ids))
+            files[ids[path]] = path
+        bare = rig_scene.short(mesh).split(":")[-1]
+        with point_source.Source(path) as source:
+            matches = [o for o in source.objects() if o.split("/")[-1].split(":")[-1] == bare]
+        if len(matches) != 1:
+            report.warn("{}: {} object(s) named {} in {}: baked".format(mesh, len(matches), bare, path))
+            continue
+        found[mesh] = (ids[path], matches[0])
+    return found, files
+
+
+def _connect_bone_sources(payload, objects, scene_path, mode, abc, report):
+    """Moves the baked meshes to animation sources (oz_scene 3): "write_abc" writes them into `abc` (default <scene>_bones.abc),
+    "reference" connects those an AlembicNode feeds to their file. Each connection is proved before it is written: the source read
+    back by OzAbc.dll must give Maya's polygons and object points at every frame, bit for bit, else the mesh stays baked; a world
+    matrix that differs is stored (matrix "stored") from Maya's."""
+    from oz import point_source
+    animation, meta = payload["animation"], payload["meta"]
+    baked = animation["baked"]
+    frames = (meta["start_frame"], meta["end_frame"])
+    if mode == "write_abc":
+        abc = abc or os.path.splitext(scene_path)[0] + "_bones.abc"
+        paths = write_bones_abc(abc, dict((m, objects[m]) for m in baked), frames, meta["fps"])
+        candidates, files = dict((m, ("bones", p)) for m, p in paths.items()), {"bones": abc}
+    elif mode == "reference":
+        candidates, files = _alembic_candidates(dict((m, objects[m]) for m in baked), report)
+    else:
+        raise ValueError("bones must be 'bake', 'write_abc' or 'reference', not {!r}".format(mode))
+    connected, opened = {}, {}
+    try:
+        for mesh, (sid, obj) in sorted(candidates.items()):
+            if sid not in opened:
+                opened[sid] = point_source.Source(files[sid])
+            source, o = opened[sid], objects[mesh]
+            n, counts, connects = source.faces(obj)
+            if n != len(o["points"][0]) or counts != o["counts"] or connects != o["connects"]:
+                report.warn("{}: {} in {} has other polygons than the Maya mesh: baked".format(mesh, obj, files[sid]))
+                continue
+            same_points, same_matrix = True, True
+            for k, frame in enumerate(range(int(frames[0]), int(frames[1]) + 1)):
+                seconds = frame * meta["frame_seconds"]
+                if _bits(source.points(obj, seconds)) != _bits(c for p in o["points"][k] for c in p):
+                    same_points = False
+                    break
+                if same_matrix and _bits(source.matrix(obj, seconds)[0]) != _bits(o["matrices"][k]):
+                    same_matrix = False
+            if not same_points:
+                tweak = cmds.listConnections(o["shape"] + ".tweakLocation", source=True, destination=False) or []
+                report.warn("{}: {} in {} does not give Maya's object points at frame {}{}: baked".format(
+                    mesh, obj, files[sid], frame,
+                    " (the shape adds the component tweaks of {}: bake them)".format(tweak[0]) if tweak else ""))
+                continue
+            entry = {"source": sid, "object": obj, "frames": [int(frames[0]), int(frames[1])], "matrix": "source" if same_matrix else "stored",
+                     "points": n, "faces": point_source.faces_signature(counts, connects)}
+            if not same_matrix:
+                matrices = [list(m) for m in o["matrices"]]
+                entry["world_matrix"] = matrices[0] if all(_bits(m) == _bits(matrices[0]) for m in matrices) else matrices
+            connected[mesh] = entry
+    finally:
+        for source in opened.values():
+            source.close()
+    for mesh in connected:
+        del baked[mesh]
+    animation["bone_sources"] = connected
+    used = set(e["source"] for e in connected.values())
+    if connected:
+        payload["sources"] = dict((sid, {"type": "alembic", "path": _relative(files[sid], scene_path)}) for sid in sorted(used))
+        payload["oz_scene"] = SOURCES_FORMAT
+    report.note("{} baked mesh(es) connected to an animation source ({}), {} still baked".format(
+        len(connected), ", ".join(sorted(files[s] for s in used)) or "none", len(baked)))
+
+
+def export_scene(path, solvers=None, frames=None, refs=None, report=None, bake=True, bones="bake", abc=None):
     """
     Write the open scene as an .ozscene: one rig per namespace of the solvers, the animation keys, the animated bones
     baked per frame and the solver world matrices.
@@ -632,10 +791,13 @@ def export_scene(path, solvers=None, frames=None, refs=None, report=None, bake=T
     :param refs: {namespace: .ozrig path}: these rigs are stored as a reference instead of embedded ("" = root).
     :param bake: store the start-frame inputs of OzSim of each solver (computed products: tets, attachment pairs, fat,
         cuts, Maya's triangulation), so that a reader simulates the scene bit for bit like Maya.
+    :param bones: the moving bones (and rivetted bones, rest shape targets): "bake" stores their points per frame; "write_abc"
+        writes them into the Alembic file `abc` (default <scene>_bones.abc) and connects them (oz_scene 3); "reference" connects
+        the bones an AlembicNode feeds to its file. A connection is proved bit for bit first, else the bone stays baked.
     :return: Report.
     """
     from .rig.builder import Builder
-    from .rig.report import Report
+    from oz.rig.report import Report
     report = report or Report()
     refs = refs or {}
     current = cmds.currentTime(query=True)
@@ -673,7 +835,10 @@ def export_scene(path, solvers=None, frames=None, refs=None, report=None, bake=T
             "frame_seconds": om.MTime(1.0, unit).asUnits(om.MTime.kSeconds),
             "frames_per_second": om.MTime(1.0, om.MTime.kSeconds).asUnits(unit),
             "start_frame": int(frames[0]), "end_frame": int(frames[1]), "unit": "cm"}
-    payload = {"oz_scene": SCENE_FORMAT, "meta": meta, "rigs": rigs, "animation": _animation(builders, frames, report)}
+    objects = {} if bones != "bake" else None
+    payload = {"oz_scene": SCENE_FORMAT, "meta": meta, "rigs": rigs, "animation": _animation(builders, frames, report, objects)}
+    if bones != "bake":
+        _connect_bone_sources(payload, objects, path, bones, abc, report)
     if bake:
         payload["bake"] = _bake_start(xforms, report)
         payload["animation"]["samples"] = _curve_samples([payload["animation"]] + rig_payloads, frames, report)
@@ -717,7 +882,7 @@ def import_scene(path, create_meshes=True, build=True, report=None):
     from .rig import serialize
     from .rig.builder import Builder
     from .rig.naming import NameMapper
-    from .rig.report import Report
+    from oz.rig.report import Report
     report = report or Report()
     payload = read_scene(path)
     meta, animation = payload["meta"], payload["animation"]
@@ -748,5 +913,7 @@ def import_scene(path, create_meshes=True, build=True, report=None):
             rig_scene.set_keys(node, attr, entries)
     for mesh in sorted(animation["baked"]):
         report.warn("{}: baked motion not applied (stored for readers outside Maya)".format(mesh))
+    for mesh in sorted(animation.get("bone_sources") or {}):
+        report.warn("{}: motion of an animation source not applied (read by readers outside Maya)".format(mesh))
     cmds.currentTime(meta["start_frame"])
     return report

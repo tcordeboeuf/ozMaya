@@ -60,6 +60,7 @@ global proc AEtLineOfActionTemplate(string $nodeName)
 
         editorTemplate -beginLayout "Anticipation" -collapse 0;
             editorTemplate -addControl "anticipation";
+            editorTemplate -addControl "releaseAnticipation";
             editorTemplate -addControl "activationTime";
             editorTemplate -addControl "deactivationTime";
             editorTemplate -addControl "smoothSubsteps";

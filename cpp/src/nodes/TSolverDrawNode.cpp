@@ -278,7 +278,7 @@ MStatus TSolverDrawNode::initialize()
     fnNum.setStorable(true); fnNum.setKeyable(false); fnNum.setChannelBox(true);
     CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aAttachmentsByProximity));
 
-    // Screen radius of the proximity display, pixels (Beast guides: 40)
+    // Screen radius of the proximity display, pixels (default 40)
     aProximityRadius = fnNum.create("proximityRadius", "prRd", MFnNumericData::kFloat, 40.0f, &status);
     CHECK_MSTATUS_AND_RETURN_IT(status);
     fnNum.setStorable(true); fnNum.setKeyable(false); fnNum.setChannelBox(true);

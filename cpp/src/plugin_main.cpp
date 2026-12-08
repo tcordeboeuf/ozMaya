@@ -241,8 +241,8 @@ static void femSelectionSwapCallback(void*)
     busy = false;
 }
 
-// Attachments shown by proximity (tSolverDraw.attachmentsByProximity): the cursor is polled every 50 ms (as the Beast
-// guides) and the draws with the mode on are redrawn when it moved
+// Attachments shown by proximity (tSolverDraw.attachmentsByProximity): the cursor is polled every 50 ms and the
+// draws with the mode on are redrawn when it moved
 static MCallbackId g_proximityTimerCbId = 0;
 
 static void femProximityTimerCallback(float, float, void*)

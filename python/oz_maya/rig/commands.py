@@ -101,18 +101,22 @@ def save(path, solvers=None, meshes=None, selection=False, categories=None, inve
     Write the rig of the open scene to a JSON file.
     :param solvers: tSolverTransform names, every solver when None.
     :param meshes: Only what touches these meshes (with the Maya deformers of these meshes).
-    :param selection: Only what touches the selected meshes / FEM nodes.
+    :param selection: Only what touches the selected meshes / FEM nodes (none selected: nothing written).
     :param categories: Categories / aspects saved (nodes.base.CATEGORIES, ASPECTS), everything when None.
     :param invert: Save what the filters reject.
     :param store_points: Store the rest geometry of meshes and curves (maps, missing geometry created); False: signature only.
     :param source: "fem", a registered rig source of another solver (register_source) or "auto" (the rig type of the scene).
     :param source_file: A file of that source read instead of the scene (the only registered source when source is "auto").
-    :return: (Builder, Report).
+    :return: (Builder, Report); (None, Report) when the selection holds no mesh.
     """
     report = Report()
     builder = Builder()
     if selection:
         meshes = (meshes or []) + selected_meshes()
+        # an empty filter means the whole rig: a selection without mesh must not export everything
+        if not meshes:
+            report.warn("export: select the meshes to export (or their FEM nodes): nothing written")
+            return None, report
     kind = _source_kind(source)
     if source_file and kind == "fem":
         if len(_SOURCES) != 1:

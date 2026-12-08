@@ -44,8 +44,9 @@ public:
     static MObject  aZeroExcitationRatio; // zeroExcitationRatio / laZR  >= 0, default 0 = off (remap: rho of zero excitation)
     static MObject  aOutputMin;       // outputMin / laOMn  [0, 1], default 0: setRange of the output, value at 0
     static MObject  aOutputMax;       // outputMax / laOMx  [0, 1], default 1: setRange of the output, value at 1
-    // Shaping of the drive (OzSim 0.47, docs/theory/fibers.rst "Anticipation"): all 0 = the law of 0.46
-    static MObject  aAnticipation;    // anticipation / laAn  frames >= 0, default 0: the drive is the max of the next frames
+    // Shaping of the drive (OzSim 0.47, releaseAnticipation 0.48, docs/theory/fibers.rst "Anticipation"): all 0 = the law of 0.46
+    static MObject  aAnticipation;    // anticipation / laAn  frames >= 0, default 0: the rise of the drive leads by this much
+    static MObject  aReleaseAnticipation; // releaseAnticipation / laRA  frames >= 0, default 0: the fall of the drive leads by this much
     static MObject  aActivationTime;  // activationTime / laAT  frames >= 0, default 0: first-order rise
     static MObject  aDeactivationTime; // deactivationTime / laDT  frames >= 0, default 0: first-order fall
     static MObject  aSmoothSubsteps;  // smoothSubsteps / laSS  bool, default off: Hermite of the drive inside the frame

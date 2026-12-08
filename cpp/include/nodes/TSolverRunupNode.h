@@ -51,7 +51,7 @@ public:
     static MObject aAffectFiberExcitation;
     static MObject aAffectGlueEnvelope;       // contact glue of every body (tissue / cloth envelope and bone scalar); last of the compound
     static MObject aAffectIntegratorHistory;  // BDF2 / TR-BDF2 memory of the previous steps (0 = BE: teleport at the runup start)
-    static MObject aRunupInertialLaw;        // hidden: 0 FEMSolver (default), 1 reference (comparisons only)
+    static MObject aRunupInertialLaw;        // hidden: 0 Oz (default), 1 reference (comparisons only)
     static MObject aEnableDampingProbes;     // off = every tDampingProbe contributes 0
     static MObject aSolverTeleport;          // first step (start frame -> start frame + 1) solved with 1 substep
 

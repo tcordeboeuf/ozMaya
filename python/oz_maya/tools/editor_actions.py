@@ -6,7 +6,7 @@ pages of the groups. The Oz buttons of the shelf OzHome (oz_maya.shelf.oz) appli
     body          Enable / Disable, Inertial Damping 1
     mesh          Tet Size x 0.5 ... x 2, Refinement 0.5 (flood then paint), New Cut Plane (fem -cutPlane on the body)
     cut           Select Edges, Rebuild From Selection, Delete          region   Select Faces, Own Settings / tTets Settings
-    material      Poisson 0.25 on the layers still at the default of the schema
+    material      Poisson 0.25 on the material of the row (base or layer) still at the default of the schema
     attachments   Paint Source / Target, Swap, Fixed / Sliding, Stiffness 1 / 5, Stiffness Exp 0 ... 10, Paint By Proximity 0.2 ... 10 cm
     every map     Flood 1 / 0, Brush Value 0.5 / 1 (the map the Artisan tool paints)
 
@@ -80,7 +80,9 @@ def actions(entry, pair, items):
         out.append(Action("own_settings", "Own", "oza:size", "The region gets its own tet settings (right click: back to the tTets)",
                           [("own_settings", "Own Settings"), ("remove_settings", "tTets Settings")]))
     elif kind == "tMaterial":
-        out.append(Action("poisson", "Poisson", "oza:layer", "Poisson 0.25 if the layer is at the default %g" % round(default_poisson(), 3)))
+        # only the material of the row (base or layer): the other materials of the body are left as they are
+        out.append(Action("poisson", "Poisson", "oza:layer", "Poisson 0.25 on this material (%s) if it is at the default %g"
+                          % ("layer" if first.info.get("layer") else "base", round(default_poisson(), 3))))
     elif kind == "tAttachment":
         out.append(Action("paint_source", "Paint", "oza:paint", "Paint the source map (right click: source, target, swap)",
                           [("paint_source", "Paint Source"), ("paint_target", "Paint Target"), ("swap", "Swap Source / Target")]))
