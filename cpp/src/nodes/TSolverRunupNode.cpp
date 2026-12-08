@@ -161,12 +161,12 @@ MStatus TSolverRunupNode::initialize()
     CHECK_MSTATUS_AND_RETURN_IT(addFlag(aAffectNumericalDamping,       "affectNumericalDamping",       "andp"));
     CHECK_MSTATUS_AND_RETURN_IT(addFlag(aAffectFieldEnvelope,          "affectFieldEnvelope",          "afen"));
 
-    // hidden: law of the inertialDamping runup. 0 = FEMSolver (q = r (1 - d) on a body with attachments), 1 = Reference (d_eff = r d)
+    // hidden: law of the inertialDamping runup. 0 = Oz (q = r (1 - d) on a body with attachments), 1 = Reference (d_eff = r d)
     {
         MFnEnumAttribute fnEnum;
         aRunupInertialLaw = fnEnum.create("runupInertialLaw", "ril", 0, &status);
         CHECK_MSTATUS_AND_RETURN_IT(status);
-        fnEnum.addField("FEMSolver", 0);
+        fnEnum.addField("Oz", 0);
         fnEnum.addField("Reference", 1);
         fnEnum.setKeyable(false); fnEnum.setStorable(true); fnEnum.setHidden(true);
         CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aRunupInertialLaw));

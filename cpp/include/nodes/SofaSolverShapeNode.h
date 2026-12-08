@@ -86,7 +86,7 @@ public:
 
     // Runup input: compound iRunup <- tSolverRunup.oRunup. One weight in [0, 1] per kind of value, computed by tSolverRunup
     // (affect ? runupWeight : multiplier); unconnected = 1 everywhere = no runup.
-    // Inertial damping: the weight r goes through the runup law (FEMSolver q = r (1 - d) on a body with attachments,
+    // Inertial damping: the weight r goes through the runup law (Oz q = r (1 - d) on a body with attachments,
     // reference q = 1 - r d with runupInertialLaw = 1); r = 1 is exactly the law without runup.
     // Rest shapes: the tRestShape exponents are multiplied by the weight (reference law); gravity, the tissue envelopes and the
     // fiber excitation are multiplied by theirs (live).
@@ -101,7 +101,7 @@ public:
     static MObject  aIntegratorHistoryWeight;  // BDF2 / TR-BDF2 blended with BE (1 = the scheme, 0 = BE: teleport at the runup start)
     static MObject  aInertialDampingRemapMin;  // inertialDamping of every body clamped to [min, max] (0 / 1: unchanged)
     static MObject  aInertialDampingRemapMax;
-    static MObject  aRunupInertialLaw;         // 0 FEMSolver (default), 1 reference (comparisons only)
+    static MObject  aRunupInertialLaw;         // 0 Oz (default), 1 reference (comparisons only)
     static MObject  aEnableDampingProbes;      // tSolverRunup.enableDampingProbes (default on when no runup)
     static MObject  aGlueEnvelopeWeight;       // tSolverRunup.oGlueEnvelopeWeight: multiplies the contact glue of every body
     static MObject  aNumericalDampingWeight;   // tSolverRunup.oNumericalDampingWeight: numericalDamping goes from 1 (weight 0) to its value

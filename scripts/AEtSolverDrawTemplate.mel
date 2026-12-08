@@ -38,12 +38,11 @@ global proc AEtSolverDrawTemplate(string $nodeName)
             AEaddRampControl ($nodeName + ".fiberRestColorRamp");
         editorTemplate -endLayout;
 
-        // Fat colours: not used by the draw (the fat has no draw of its own: its sim mesh shows the two surfaces).
-        editorTemplate -beginLayout "Fat" -collapse 1;
-            editorTemplate -suppress "fatInnerColor";
-            editorTemplate -addControl "fatOuterColor";
-            editorTemplate -addControl "fatClippedColor";
-        editorTemplate -endLayout;
+        // Fat colours: kept on the node for old scenes, not used by the draw (the fat has no draw of its own: its sim
+        // mesh shows the two surfaces); hidden, also from Extra Attributes.
+        editorTemplate -suppress "fatInnerColor";
+        editorTemplate -suppress "fatOuterColor";
+        editorTemplate -suppress "fatClippedColor";
 
         // per attached vertex: point on the base (target surface) -> dotted line -> point on the offset point
         // (maintainOffset) -> line -> point on the attached vertex

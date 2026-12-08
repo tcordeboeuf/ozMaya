@@ -143,7 +143,9 @@ def _build_main_menu(menu):
               "Sets the remaining selected tissues to be subtissues of the first.", menu, "subTissue.png")
     
     _section("Add Properties", menu)
-    _item("Material Layer", fem_actions.add_material_layer, "Add a paintable material layer on selected tissues", menu, "tMaterial.png")
+    _item("Material Layer", fem_actions.add_material_layer,
+          "Add a paintable material layer on selected tissues: its map starts at 1 (the layer covers the whole body); "
+          "paint 0 where the layer must not apply", menu, "tMaterial.png")
     _item("Glue Layer", fem_actions.add_glue_layer, "Add a paintable glue layer on selected tissues or cloths: the painted part sticks to what it touches (paint 1 = sticky)", menu, "tMaterial.png")
     _item("Collision Map", fem_actions.add_collision_map, "Add a paintable collision map on selected tissues (paint 1 = the vertex takes no part in any contact)", menu, "tMaterial.png")
     _item("Attachment", fem_actions.add_attachment, "Attach 2 selected objects (source then target)", menu, "tAttachment.png")
@@ -178,7 +180,8 @@ def _build_main_menu(menu):
 
 
     _section("Paint", menu)
-    _item("Material Weights", fem_actions.paint_material_weights, "Paint the last material layer of the selected mesh", menu)
+    _item("Material Weights", fem_actions.paint_material_weights, "Paint the last material layer of the selected mesh (unpainted = 1, the whole body; "
+          "0 = the layer does not apply)", menu)
     _item("Collision Map Weights", fem_actions.paint_collision_map_weights, "Paint the collision map of the selected mesh (1 = no contact)", menu)
     _item("Fiber Weights", fem_actions.paint_fiber_weights, "Paint the weights of the last fiber of the selected mesh", menu)
     _item("Fiber End Points", fem_actions.paint_fiber_end_points, "Paint the end points (0 in, 1 out) of the last fiber of the selected mesh", menu)
@@ -203,7 +206,10 @@ def _build_main_menu(menu):
                   annotation="Show the runup weight and the cache status of the solvers in the viewport HUD",
                   parent=menu)
     _item("Clear Log", fem_actions.clear_fem_log, "Empty the FEM crash log file", menu)
-    _item("Help", fem_actions.show_help, "Print the fem command help", menu)
+    _item("Command Help", fem_actions.show_help, "Print the fem command help", menu)
+
+    _section("Help", menu)
+    _item("Help...", fem_actions.open_user_guide, "Open the Oz user guide in the web browser", menu)
 
 
 def _build_tools_menu(menu):
@@ -270,16 +276,19 @@ def _build_tools_menu(menu):
     _item("Mirror Retopo", fem_actions.mirror_fat_retopo,
           "Select the source projected fat then the mirrored one: carry the retopo across (fem -fatRetopoMirror)", project)
     _item("Paint Depth Map", fem_actions.paint_fat_depth_map,
-          "Paint the depth of the projected fat inner on the outer (0 = on the projection, 1 = on the outer, like a blend shape)", project,
+          "Paint where the Depth envelope pulls the projected fat inner towards the outer, like a blend shape; painted on "
+          "the inner (or its Retopo Inner light mesh); unpainted = 1, 0 = stays on the projection", project,
           "fatPaintDepth.png")
     _item("Paint Tension Map", fem_actions.paint_fat_tension_map,
-          "Paint the tension of the projected fat inner on the outer (0 = follows the valleys, 1 = spans them)", project,
+          "Paint where the Tension envelope makes the projected fat inner span the valleys; painted on the inner (or its "
+          "Retopo Inner light mesh); unpainted = 1, 0 = follows the valleys", project,
           "fatPaintTension.png")
     _item("Paint Offset Map", fem_actions.paint_fat_offset_map,
-          "Paint the offset multiplier of the projected fat inner on the outer", project, "fatPaintOffset.png")
+          "Paint where the Offset envelope lifts the projected fat inner above the targets; painted on the inner (or its "
+          "Retopo Inner light mesh); unpainted = 1, 0 = no offset", project, "fatPaintOffset.png")
     _item("Paint Relax Map", fem_actions.paint_fat_relax_map,
-          "Paint how much the projected fat inner is relaxed, on the outer (0 = the raw projection, 1 = relaxStrength)",
-          project)
+          "Paint where the Relax envelope smooths the projected fat inner; painted on the inner (or its Retopo Inner "
+          "light mesh); unpainted = 1, 0 = the raw projection", project)
 
     _section("Collision Sets", menu)
     _item("Create Set...", fem_actions.create_collision_set,

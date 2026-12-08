@@ -515,9 +515,20 @@ def ae_layouts(node_type):
     return [(label, attrs) for label, attrs in out if attrs]
 
 
+def ae_suppressed(node_type):
+    """The attributes the Attribute Editor template of a node type hides (editorTemplate -suppress), empty when none."""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    path = os.path.join(os.path.dirname(root), "scripts", "AE%sTemplate.mel" % node_type)
+    if not os.path.isfile(path):
+        return set()
+    with open(path) as handle:
+        return set(re.findall(r'-suppress\s+"([^"]+)"', handle.read()))
+
+
 def layout_sections(node, attrs):
-    """[Section]: the attributes by the layouts of the Attribute Editor of the node, the others at the end."""
-    sections, placed = [], set()
+    """[Section]: the attributes by the layouts of the Attribute Editor of the node, the others at the end (those the template
+    hides are left out, as in the Attribute Editor)."""
+    sections, placed = [], set(ae_suppressed(cmds.nodeType(node)))
     for label, names in ae_layouts(cmds.nodeType(node)):
         fields = fields_of(node, [a for a in names if a in attrs and a not in placed])
         placed.update(names)

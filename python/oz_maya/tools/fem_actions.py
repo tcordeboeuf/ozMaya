@@ -2011,7 +2011,11 @@ def export_rig(selection=False):
 
 
 def export_selected_rig():
-    """Save the rig of the selected meshes only."""
+    """Save the rig of the selected meshes only; refused (nothing written) when no mesh is selected, like Mirror Rig."""
+    from ..rig.builder import selected_meshes
+    if not selected_meshes():
+        _warn("rig export: select the meshes to export (or their FEM nodes): nothing written")
+        return
     export_rig(selection=True)
 
 
@@ -2171,6 +2175,13 @@ def clean_rig_scene():
 def show_help():
     """Print the `fem` command help in the Script Editor."""
     _run_fem("fem -help")
+
+
+def open_user_guide():
+    """Open the Oz user guide (the site OZ_HELP points at) in the web browser, in the language of the system."""
+    from oz import docs
+    if not docs.open_user_guide(docs.system_language()):
+        cmds.warning("Oz: no user guide found: OZ_HELP (set by the ozSolver package) must point at the built HTML site")
 
 
 # -----------------------------------------------------------------------

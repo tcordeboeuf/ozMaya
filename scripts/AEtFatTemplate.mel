@@ -1,6 +1,7 @@
 // AEtFatTemplate.mel - Attribute Editor of tFat (fat layer between an inner and an outer mesh, docs/theory/fat.rst).
 // The fat body is a standard tissue: material, density, damping and tets are edited on its tTissue / tMaterial / tTets.
-// Tet refinement is painted on the OUTER mesh only (tTets): the inner surface takes the weight of its closest outer point.
+// Tet refinement (tTets) is a map of the combined sim mesh (<outer>_fatSim, inner range first, then outer): it is
+// painted on the sim mesh, each source on its own range (no inheritance from the outer to the inner; docs/theory/fat.rst).
 
 global proc AEtFatTemplate(string $nodeName)
 {
