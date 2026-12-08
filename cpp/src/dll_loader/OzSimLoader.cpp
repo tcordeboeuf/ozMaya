@@ -11,9 +11,9 @@ namespace oz_sim_loader
 {
     static oz_dl::Handle s_handle = nullptr;
 
-    // Oldest OzSim.dll this plug-in runs with: the version that added the last entry or struct field it uses (OzSim 0.47, the line-of-action shaping settings and OzSimFiberLayer.loa_substep)
+    // Oldest OzSim.dll this plug-in runs with: the version that added the last entry or struct field it uses (OzSim 0.48, the line-of-action setting releaseAnticipation)
     static constexpr int kMinMajor = 0;
-    static constexpr int kMinMinor = 47;
+    static constexpr int kMinMinor = 48;
 
     decltype(&oz_sim_version)          version          = nullptr;
     decltype(&oz_sim_set_log_callback) set_log_callback = nullptr;

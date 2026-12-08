@@ -108,6 +108,7 @@ MObject TLineOfActionNode::aZeroExcitationRatio;
 MObject TLineOfActionNode::aOutputMin;
 MObject TLineOfActionNode::aOutputMax;
 MObject TLineOfActionNode::aAnticipation;
+MObject TLineOfActionNode::aReleaseAnticipation;
 MObject TLineOfActionNode::aActivationTime;
 MObject TLineOfActionNode::aDeactivationTime;
 MObject TLineOfActionNode::aSmoothSubsteps;
@@ -305,10 +306,12 @@ MStatus TLineOfActionNode::compute(const MPlug& plug, MDataBlock& data)
     settings[OZ_LOA_S_ACTIVATION_TIME]   = (double)data.inputValue(aActivationTime).asFloat();
     settings[OZ_LOA_S_DEACTIVATION_TIME] = (double)data.inputValue(aDeactivationTime).asFloat();
     settings[OZ_LOA_S_SMOOTH_SUBSTEPS]   = data.inputValue(aSmoothSubsteps).asBool() ? 1.0 : 0.0;
+    settings[OZ_LOA_S_RELEASE_ANTICIPATION] = (double)data.inputValue(aReleaseAnticipation).asFloat();
 
     // The shaping reads the neighbouring frames: their lengths are kept while it is on (sampleLength). The kept length of the
     // current frame must be the fresh one, else the animation changed and every kept length is dropped; the start frame starts over.
-    m_cacheLengths = curvesOk && (settings[OZ_LOA_S_ANTICIPATION] > 0.0 || settings[OZ_LOA_S_ACTIVATION_TIME] > 0.0
+    m_cacheLengths = curvesOk && (settings[OZ_LOA_S_ANTICIPATION] > 0.0 || settings[OZ_LOA_S_RELEASE_ANTICIPATION] > 0.0
+                                  || settings[OZ_LOA_S_ACTIVATION_TIME] > 0.0
                                   || settings[OZ_LOA_S_DEACTIVATION_TIME] > 0.0 || settings[OZ_LOA_S_SMOOTH_SUBSTEPS] != 0.0);
     if (!m_cacheLengths || curFrame <= startFrame)
         m_lengthCache.clear();
@@ -484,6 +487,13 @@ MStatus TLineOfActionNode::initialize()
     fnNum.setStorable(true); fnNum.setKeyable(true);
     CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aAnticipation));
 
+    // The release leads as the contraction does: the muscle relaxes releaseAnticipation frames before the curve lengthens
+    aReleaseAnticipation = fnNum.create("releaseAnticipation", "laRA", MFnNumericData::kFloat, 0.0, &status);
+    CHECK_MSTATUS_AND_RETURN_IT(status);
+    fnNum.setMin(0.0); fnNum.setSoftMax(6.0);
+    fnNum.setStorable(true); fnNum.setKeyable(true);
+    CHECK_MSTATUS_AND_RETURN_IT(addAttribute(aReleaseAnticipation));
+
     aActivationTime = fnNum.create("activationTime", "laAT", MFnNumericData::kFloat, 0.0, &status);
     CHECK_MSTATUS_AND_RETURN_IT(status);
     fnNum.setMin(0.0); fnNum.setSoftMax(4.0);
@@ -554,7 +564,7 @@ MStatus TLineOfActionNode::initialize()
 
     MObject inputs[] = {aMaxExcitation, aStretchBias, aPosSensitivity, aVelSensitivity, aAccSensitivity,
                         aMode, aRestExcitation, aFullExcitationRatio, aZeroExcitationRatio, aOutputMin, aOutputMax,
-                        aAnticipation, aActivationTime, aDeactivationTime, aSmoothSubsteps,
+                        aAnticipation, aReleaseAnticipation, aActivationTime, aDeactivationTime, aSmoothSubsteps,
                         aCurves, aSolverParams, aIntegrator};
     for (auto& in : inputs)
     {
