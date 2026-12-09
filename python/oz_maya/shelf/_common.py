@@ -107,9 +107,10 @@ def select_or_warn(nodes, empty_msg):
 def solvers():
     return cmds.ls(type="tSolverTransform") or []
 
+
 def cache_nodes():
-    """tSolverCache locators of every solver."""
-    return cmds.ls(type="tSolverCache") or []
+    """tCache nodes of every solver."""
+    return cmds.ls(type="tCache") or []
 
 
 def draw_nodes():
