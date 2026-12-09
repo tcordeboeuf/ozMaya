@@ -74,9 +74,6 @@ def copy():
 
 
 def paste():
-    try:
-        report = commands.paste()
-    except RuntimeError as exc:
-        _common.error("rig paste failed: {}".format(exc))
-        return
-    _common.info("rig pasted: {}".format(report.summary()))
+    """FEM Transfer > Paste Rig: onto the selected meshes, or back on the copied ones when nothing else is selected."""
+    from ...tools import fem_actions
+    fem_actions.paste_rig()

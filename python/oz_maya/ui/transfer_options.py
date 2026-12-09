@@ -1,5 +1,5 @@
 """
-transfer_options.py - Option boxes of the FEM Transfer menu items (search / replace).
+transfer_options.py - Option boxes of the FEM Transfer menu items (Mirror Rig: search / replace, Paste Rig: parts).
 
 Values are stored as optionVars by tools/fem_actions.py, same buttons as proximity_options.py (resizable windows:
 the fields and the buttons follow the width).
@@ -12,13 +12,11 @@ from ..tools import fem_actions
 
 _MIRROR_WINDOW = "femMirrorRigOptions"
 _PASTE_WINDOW = "femPasteRigOptions"
-_ONTO_WINDOW = "femPasteRigOntoOptions"
-# (part of rig.commands.paste_onto, check box label)
+# (part of rig.commands.paste_onto, check box label): what Paste Rig carries onto another mesh
 _ONTO_PARTS = (("tissue", "Tissue attributes"), ("base_material", "Base material"), ("layers", "Material layers"),
                ("fibers", "Fibers"), ("tets", "Tets settings"), ("attachments", "Attachments"))
 _PLACEMENTS = ("world", "aligned")
 _AXES = ("x", "y", "z")
-_PASTE_AXES = ("off", "x", "y", "z")
 _WIDTH = 440
 _LABEL = 90
 
@@ -129,41 +127,9 @@ def show_mirror_rig_options():
     _buttons(window, "Mirror", apply)
 
 
-def show_paste_rig_options():
-    """Option box of FEM Transfer > Paste Rig (search / replace of the names of the copied rig)."""
+def show_paste_options():
+    """Option box of FEM Transfer > Paste Rig (parts pasted onto another mesh, placement of the maps of another topology)."""
     window = _new_window(_PASTE_WINDOW, "Paste Rig Options")
-    search = _text_field("Search", fem_actions.PASTE_SEARCH,
-                         "Searched in the names of the copied rig: l_*, *_L, l_^ or a regex (^l_). Empty: paste on "
-                         "the same names")
-    replace = _text_field("Replace", fem_actions.PASTE_REPLACE, "Replacement (e.g. r_)")
-    center = _text_field("Center", fem_actions.PASTE_CENTER,
-                         "Central meshes (c_*, ^c_...). Empty: every mesh the search leaves unchanged")
-    _scan_row(search, replace, center, (fem_actions.PASTE_SEARCH, fem_actions.PASTE_REPLACE,
-                                        fem_actions.PASTE_CENTER))
-    axis = cmds.radioButtonGrp(label="Mirror Center", numberOfRadioButtons=4, columnWidth5=(80, 50, 50, 50, 50),
-                               labelArray4=("Off", "X", "Y", "Z"),
-                               select=_PASTE_AXES.index(fem_actions.get_option(fem_actions.PASTE_AXIS).lower()) + 1,
-                               annotation="Maps on the central meshes of the nodes linking them to a renamed mesh: "
-                                          "mirrored in space across this axis, Off pastes them as is")
-    cmds.radioButtonGrp(axis, edit=True, changeCommand=lambda *_: fem_actions.set_option(
-        fem_actions.PASTE_AXIS, _PASTE_AXES[cmds.radioButtonGrp(axis, query=True, select=True) - 1]))
-
-    def apply():
-        values = (cmds.textFieldGrp(search, query=True, text=True),
-                  cmds.textFieldGrp(replace, query=True, text=True),
-                  cmds.textFieldGrp(center, query=True, text=True),
-                  _PASTE_AXES[cmds.radioButtonGrp(axis, query=True, select=True) - 1])
-        for option, value in zip((fem_actions.PASTE_SEARCH, fem_actions.PASTE_REPLACE, fem_actions.PASTE_CENTER,
-                                  fem_actions.PASTE_AXIS), values):
-            fem_actions.set_option(option, value)
-        fem_actions.paste_rig(*values)
-
-    _buttons(window, "Paste", apply)
-
-
-def show_paste_onto_options():
-    """Option box of FEM Transfer > Paste Rig onto Selected (parts pasted, placement of the maps)."""
-    window = _new_window(_ONTO_WINDOW, "Paste Rig onto Selected Options")
     stored = fem_actions.get_option(fem_actions.PASTE_ONTO_PARTS).split(",")
     boxes = []
     for index, (part, label) in enumerate(_ONTO_PARTS):
@@ -173,7 +139,8 @@ def show_paste_onto_options():
                                     labelArray2=("World (closest point)", "Aligned (bounding box)"),
                                     select=_PLACEMENTS.index(fem_actions.get_option(
                                         fem_actions.PASTE_ONTO_PLACEMENT)) + 1,
-                                    annotation="World: each target vertex takes the map at the closest point of "
+                                    annotation="Other topology only (the same topology copies the maps by vertex "
+                                               "order). World: each target vertex takes the map at the closest point of "
                                                "the closest copied tissue. Aligned (one copied tissue): its bounding "
                                                "box is first fitted on the target one")
 
@@ -194,6 +161,6 @@ def show_paste_onto_options():
 
     def apply():
         store()
-        fem_actions.paste_rig_onto(chosen_parts(), chosen_placement())
+        fem_actions.paste_rig(chosen_parts(), chosen_placement())
 
     _buttons(window, "Paste", apply)

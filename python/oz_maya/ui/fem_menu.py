@@ -418,7 +418,8 @@ def _refresh_draw_toggles():
 def _build_transfer_menu(menu):
     """FEM Transfer menu: scene / rig export, import, mirror, copy / paste, and the sections of the transfer packages."""
     _section("Export", menu)
-    _item("Export Scene...", fem_actions.export_scene, "Export the solver scene to JSON (femExport): simulates up to the end of the playback range", menu)
+    _item("Export Scene...", fem_actions.export_scene, "Write the scene as an .ozscene (rigs, animation, start frame of every solver) "
+          "to simulate it without Maya", menu)
     _item("Export Rig...", fem_actions.export_rig, "Save the rig of the open scene to a .ozrig (or JSON) file", menu)
     _item("Export Selected Rig...", fem_actions.export_selected_rig, "Save the rig of the selected meshes only", menu)
 
@@ -432,12 +433,11 @@ def _build_transfer_menu(menu):
           "in space", menu)
     _option_box(transfer_options.show_mirror_rig_options, menu)
     _item("Copy Rig", fem_actions.copy_rig, "Copy the rig of the selected meshes", menu)
-    _item("Paste Rig", fem_actions.paste_rig, "Build the copied rig in the scene, names renamed by the search / replace "
-          "of the option box (e.g. ^l_ -> r_, empty = same names)", menu)
-    _option_box(transfer_options.show_paste_rig_options, menu)
-    _item("Paste Rig onto Selected", fem_actions.paste_rig_onto, "Paste the copied rig of one or several tissues onto "
-          "the selected tissues / fats: layers / attachments of equal properties merged, maps reprojected", menu)
-    _option_box(transfer_options.show_paste_onto_options, menu)
+    _item("Cut Rig", fem_actions.cut_rig, "Copy the rig of the selected meshes, then remove it from them", menu)
+    _item("Paste Rig", fem_actions.paste_rig, "Paste the copied rig onto the selected meshes (a tissue is created on a "
+          "plain mesh; maps by vertex order on the same topology, else by closest point). Nothing selected: back on "
+          "the copied meshes", menu)
+    _option_box(transfer_options.show_paste_options, menu)
     _item("Rename FEM Nodes", fem_actions.rename_rig_nodes, "Name the FEM nodes after their meshes", menu)
     _item("Clean Scene", fem_actions.clean_rig_scene, "Delete the FEM nodes connected to no solver", menu)
 

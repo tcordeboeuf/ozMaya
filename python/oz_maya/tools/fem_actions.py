@@ -30,10 +30,6 @@ MIRROR_SEARCH = ("femMirrorSearch", "*_L")
 MIRROR_REPLACE = ("femMirrorReplace", "*_R")
 MIRROR_AXIS = ("femMirrorAxis", "x")
 MIRROR_CENTER = ("femMirrorCenter", "")       # empty: every mesh matched by neither side is central
-PASTE_SEARCH = ("femPasteSearch", "")
-PASTE_REPLACE = ("femPasteReplace", "")
-PASTE_CENTER = ("femPasteCenter", "")         # empty: every mesh left unchanged by the search is central
-PASTE_AXIS = ("femPasteAxis", "x")            # mirror axis of the central maps, "off" pastes them as is
 PASTE_ONTO_PARTS = ("femPasteOntoParts", "layers,fibers,tets,attachments")   # rig.paste_onto.PARTS, comma separated
 PASTE_ONTO_PLACEMENT = ("femPasteOntoPlacement", "world")        # "world" (closest point) or "aligned" (bbox)
 
@@ -1971,17 +1967,21 @@ def paint_tet_refinement_weights():
 # -----------------------------------------------------------------------
 
 def export_scene():
-    """Export the current solver scene as an OzSim study (.json) or recording (.ozrec) (femExport)."""
-    paths = cmds.fileDialog2(
-        caption="Export FEM Scene",
-        fileMode=0,
-        fileFilter="OzSim study (*.json);;OzSim recording (*.ozrec)",
-        okCaption="Export",
-    )
+    """Write the open scene as an .ozscene (scene_export.export_scene): rigs, animation, baked bones and start-frame
+    inputs of every solver, over the playback range."""
+    paths = cmds.fileDialog2(caption="Export Scene", fileMode=0, fileFilter="Oz Scene (*.ozscene)", okCaption="Export")
     if not paths:
         return
-    path = paths[0].replace("\\", "/")
-    _run_fem('femExport -file "{}" -backend sofa'.format(path))
+    from .. import scene_export
+    cmds.waitCursor(state=True)
+    try:
+        report = scene_export.export_scene(paths[0].replace("\\", "/"))
+    except RuntimeError as exc:
+        _error("Scene export failed: {}".format(exc))
+        return
+    finally:
+        cmds.waitCursor(state=False)
+    _rig_report("scene exported", report)
 
 
 def _rig_report(label, report):
@@ -2046,7 +2046,7 @@ def scene_mesh_names():
 
 def scan_side_naming():
     """
-    Side naming convention of the scene meshes (Scan button of the Mirror / Paste Rig option boxes).
+    Side naming convention of the scene meshes (Scan button of the Mirror Rig option box).
     :return: ([(search, replace, pair count)], [(center, count)]), best first (``*_L`` / ``*_R`` forms).
     """
     from oz.rig.naming import scan_sides
@@ -2101,63 +2101,46 @@ def copy_rig():
     om.MGlobal.displayInfo("{} rig copied: {}".format(_LOG_PREFIX, builder.stats()))
 
 
-def paste_rig(search=None, replace=None, center=None, axis=None):
-    """
-    Build the rig clipboard in the scene, the names renamed by search / replace (copy / paste with
-    substitution: copy the rig of ``l_*`` meshes, paste it with ``^l_`` -> ``r_``). An empty search pastes on the same names.
-    The maps on the central meshes (center regex, or left unchanged by the search) of the nodes linking them to a
-    renamed mesh are mirrored in space across axis ("off": pasted as is).
-    Defaults come from the Paste Rig option box.
-    """
-    search = get_option(PASTE_SEARCH) if search is None else search
-    replace = get_option(PASTE_REPLACE) if replace is None else replace
-    center = get_option(PASTE_CENTER) if center is None else center
-    axis = get_option(PASTE_AXIS) if axis is None else axis
-    from oz.rig.naming import replacement_text, search_regex
-    search, replace, center = search_regex(search), replacement_text(replace), search_regex(center)
-    problem = (_check_regex(search) if search else None) or (_check_regex(center) if center else None)
-    if problem:
-        _error("Rig paste failed: {}".format(problem))
-        return
+def cut_rig():
+    """Copy the rig of the selected meshes to the rig clipboard, then remove it from the meshes."""
     from ..rig import commands
-    from oz.rig.naming import NameMapper
-    mapper = NameMapper(regex=[(search, replace)]) if search else None
     try:
-        report = commands.paste(mapper=mapper, mirror_axis=None if axis == "off" else axis.lower(),
-                                center=center or None)
+        builder, report = commands.cut()
+    except RuntimeError as exc:
+        _error("Rig cut failed: {}".format(exc))
+        return
+    _rig_report("rig cut ({})".format(builder.stats()), report)
+
+
+def paste_rig(parts=None, placement=None):
+    """
+    Paste the rig clipboard. Nothing selected, or the copied meshes themselves: the rig is built back on its own meshes
+    (after a Cut). Other meshes selected: the copied tissues are pasted onto them (paste_onto: a mesh that is no body
+    gets a tissue; maps by vertex order on the same topology, else by closest point). Defaults come from the option box.
+    """
+    from ..rig import commands, scene
+    from ..rig.builder import selected_meshes
+    copied = set(scene.long_name(m) for m in commands.clipboard_meshes() if cmds.objExists(m))
+    targets = [m for m in selected_meshes() if scene.long_name(m) not in copied]
+    if not targets:
+        try:
+            report = commands.paste()
+        except RuntimeError as exc:
+            _error("Rig paste failed: {}".format(exc))
+            return
+        _rig_report("rig pasted on its own meshes", report)
+        return
+    parts = [p for p in (get_option(PASTE_ONTO_PARTS).split(",") if parts is None else parts) if p]
+    placement = get_option(PASTE_ONTO_PLACEMENT) if placement is None else placement
+    if not parts:
+        _error("Rig paste failed: nothing to paste (check a part in the option box)")
+        return
+    try:
+        report = commands.paste_onto(targets=targets, parts=parts, placement=placement, selection=False)
     except RuntimeError as exc:
         _error("Rig paste failed: {}".format(exc))
         return
-    label = "rig pasted ({} -> {})".format(search, replace) if search else "rig pasted"
-    _rig_report(label, report)
-    if not search:
-        from ..rig import scene
-        from ..rig.builder import selected_meshes
-        copied = set(scene.long_name(m) for m in commands.clipboard_meshes() if cmds.objExists(m))
-        others = [m for m in selected_meshes() if scene.long_name(m) not in copied]
-        if others:
-            _warn("Paste Rig pasted the copied rig back on its own meshes; to paste it onto {} use "
-                  "FEM Transfer > Paste Rig onto Selected".format(others))
-
-
-def paste_rig_onto(parts=None, placement=None):
-    """
-    Paste the copied rig of one or several tissues onto the selected tissues / fats, whatever their names
-    (materials, fibers, tets settings, attachments; layers / attachments of equal properties merged; on a fat the
-    maps go on the inner and the outer). Defaults come from the option box.
-    """
-    parts = get_option(PASTE_ONTO_PARTS).split(",") if parts is None else parts
-    placement = get_option(PASTE_ONTO_PLACEMENT) if placement is None else placement
-    if not [p for p in parts if p]:
-        _error("Rig paste onto failed: nothing to paste (check a part in the option box)")
-        return
-    from ..rig import commands
-    try:
-        report = commands.paste_onto(parts=[p for p in parts if p], placement=placement)
-    except RuntimeError as exc:
-        _error("Rig paste onto failed: {}".format(exc))
-        return
-    _rig_report("rig pasted onto the selection", report)
+    _rig_report("rig pasted onto {}".format(", ".join(scene.short(t) for t in targets)), report)
 
 
 def rename_rig_nodes():

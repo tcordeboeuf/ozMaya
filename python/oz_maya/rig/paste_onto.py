@@ -1,8 +1,10 @@
 """
 paste_onto.py - Paste the copied rig of one or several tissues onto another body (tissue or fat), whatever the names.
+A target mesh that is no body yet gets a tissue first (the attributes, base material and tets of the copied tissue).
 
-Maps are reprojected on the target surfaces (a combined body, fat or -parts: each of its sources, the maps are cut by
-source as the rig stores them): "world" takes the closest point of the
+Maps are carried to the target surfaces (a combined body, fat or -parts: each of its sources, the maps are cut by
+source as the rig stores them). A target surface of the same topology as a source (same polygons, same vertex order)
+takes its maps by vertex index, wherever it is; the others are reprojected: "world" takes the closest point of the
 source surface, "aligned" (one source only) first fits the source bounding box on the target one. With several
 sources every target vertex belongs to its closest source, which paints it.
 Several sources are merged by properties (attributes, keys, ramps)::
@@ -69,6 +71,22 @@ def body_of(mesh):
     return []
 
 
+def _other_body(mesh):
+    """Body type (tBone, tCloth) a mesh already is, None when it is none of them."""
+    long_mesh = scene.long_name(mesh)
+    for item in fem_reader.scan():
+        if item.type in ("tBone", "tCloth") and scene.long_name(item.refs.get("mesh")) == long_mesh:
+            return item.type
+    return None
+
+
+def _solver_of(mesh):
+    """tSolverTransform of the body of a mesh, None when the mesh is no body (or is not in the scene)."""
+    if not cmds.objExists(mesh) or not body_of(mesh):
+        return None
+    return (cmds.femQuery(mesh, type="tSolverTransform") or [None])[0]
+
+
 def _slot(node):
     """What a pasted node can update on the target: added layers, fibers, attachments to the same other object."""
     if node.TYPE == "tMaterial":
@@ -91,8 +109,9 @@ def _match_existing(nodes, inner, report):
     occurrences = dict((scene.long_name(f.node), f.key[-1]) for f in fem_reader.scan() if f.type == "tAttachment")
     pool = [e for e in existing.nodes if _slot(e) and (e.TYPE != "tMaterial" or scene.long_name(e.refs.get("mesh"))
                                                        == scene.long_name(inner))]
-    next_layer = sum(1 for e in existing.nodes if e.TYPE == "tMaterial"
-                     and scene.long_name(e.refs.get("mesh")) == scene.long_name(inner))
+    # layer 0 is the base material, also on a body the paste creates (fem -tissue adds it)
+    next_layer = max(1, sum(1 for e in existing.nodes if e.TYPE == "tMaterial"
+                            and scene.long_name(e.refs.get("mesh")) == scene.long_name(inner)))
     next_fiber = sum(1 for e in existing.nodes if e.TYPE == "tFiber")
     used = []
     for node in nodes:
@@ -135,9 +154,15 @@ class _Projector(object):
         self.targets = dict((s, scene.mesh_data(s, "simulated")) for s in surfaces)
         self._corr = {}
         self.owner = {}
+        # (source, surface) pairs of the same topology: maps copied by vertex order, the others by closest point
+        self.by_index = set()
         for surface, target in self.targets.items():
             for source in self.sources:
                 stored = meshes[source]
+                if interpolate.same_topology(stored, target):
+                    self._corr[(source, surface)] = interpolate.IndexCorrespondence(len(target["points"]))
+                    self.by_index.add((source, surface))
+                    continue
                 transform = interpolate.align_transform(stored["bbox"], target["bbox"]) if placement == "aligned" \
                     else interpolate.identity_transform
                 self._corr[(source, surface)] = interpolate.Correspondence(stored, target["points"], transform)
@@ -269,7 +294,8 @@ def paste_onto(builder, targets, parts=None, placement="world", report=None):
     """
     Paste the rig of the tissues of a builder (the clipboard) onto target bodies.
     :param builder: Builder holding the rig of one or several tissues (commands.copy).
-    :param targets: Target meshes (tissue mesh, fat inner or outer, sim mesh of a combined body).
+    :param targets: Target meshes (tissue mesh, fat inner or outer, sim mesh of a combined body, or a mesh that is no
+        body yet: a tissue is created on it).
     :param parts: PARTS pasted, DEFAULT_PARTS when None.
     :param placement: "world" or "aligned" (one source only).
     :return: Report.
@@ -285,17 +311,28 @@ def paste_onto(builder, targets, parts=None, placement="world", report=None):
     if placement == "aligned" and len(sources) > 1:
         report.warn("paste onto: aligned placement needs one source tissue, world placement used")
         placement = "world"
+    all_parts = parts
     picked = _pick(builder, set(sources), parts, report)
     for target in targets or []:
         surfaces = body_of(target)
+        parts = all_parts
         if not surfaces:
-            report.skip("paste onto {}".format(target), "not a tissue nor a fat")
-            continue
+            body = _other_body(target)
+            if body or not cmds.listRelatives(target, shapes=True, type="mesh", noIntermediate=True):
+                report.skip("paste onto {}".format(target), "already a {}".format(body) if body else "not a mesh")
+                continue
+            # a mesh without body: the copied tissue creates one on it (its attributes, base material and tets)
+            surfaces = [target]
+            parts = all_parts | {"tissue", "base_material", "tets"}
         inner = surfaces[0]
         if scene.long_name(inner) in set(scene.long_name(s) for s in sources):
             report.skip("paste onto {}".format(target), "a copied tissue itself")
             continue
         projector = _Projector(builder.meshes, sources, surfaces, placement)
+        for source in sources:
+            for surface in surfaces:
+                report.note("paste onto {}: maps of {} {}".format(surface, source, "by vertex order (same topology)"
+                            if (source, surface) in projector.by_index else "by closest point ({})".format(placement)))
         nodes = []
         if "tissue" in parts and picked["tissues"]:
             _warn_different([n for _, n in picked["tissues"]], "tissue attributes", report)
@@ -358,8 +395,8 @@ def paste_onto(builder, targets, parts=None, placement="world", report=None):
                 for ref in node.refs.values():
                     if isinstance(ref, str) and ref in builder.meshes and ref not in sub.meshes:
                         sub.meshes[ref] = builder.meshes[ref]
-        # the nodes go in the solver of the target body, not in the one of the copied tissues
-        solver = (cmds.femQuery(inner, type="tSolverTransform") or [None])[0]
+        # the nodes go in the solver of the target body; a created body goes in the solver of the copied tissues
+        solver = _solver_of(inner) or next((s for s in (_solver_of(m) for m in sources) if s), None)
         for node in nodes:
             node.refs.pop("solver", None)
         sub.build(append_counted=True, solver=solver, report=report)

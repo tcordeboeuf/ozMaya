@@ -571,8 +571,9 @@ def paste(mapper=None, update_only=False, interpolate="auto", solver=None, mirro
 def paste_onto(targets=None, parts=None, placement="world", selection=True):
     """
     Paste the clipboard rig of one or several tissues onto other bodies (tissues or fats), whatever their names:
-    layers / attachments of equal properties merged, maps reprojected (paste_onto.py).
-    :param targets: Target meshes (tissue mesh, fat inner or outer), the selection when None.
+    layers / attachments of equal properties merged, maps by vertex order on the same topology, else reprojected; a
+    mesh that is no body yet gets a tissue (paste_onto.py).
+    :param targets: Target meshes (tissue mesh, fat inner or outer, plain mesh), the selection when None.
     :param parts: paste_onto.PARTS pasted, paste_onto.DEFAULT_PARTS when None.
     :param placement: "world" (closest point) or "aligned" (bounding box, one source only).
     :return: Report.

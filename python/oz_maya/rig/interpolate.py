@@ -75,6 +75,28 @@ def index_correspondence(source_points, target_points, transform=identity_transf
     return True
 
 
+def same_topology(source, target):
+    """True when two mesh data (counts, connects) have the same polygons in the same vertex order, wherever they are."""
+    return (len(source["points"]) == len(target["points"]) and list(source["counts"]) == list(target["counts"])
+            and list(source["connects"]) == list(target["connects"]))
+
+
+class IndexCorrespondence(object):
+    """Correspondence of two meshes of the same topology: the values are copied by vertex index, the positions ignored."""
+
+    def __init__(self, count):
+        self.source_count = self.target_count = count
+        self.distances = [0.0] * count
+
+    def apply(self, values, binary=False, clamp=None):
+        if clamp:
+            return [min(max(v, clamp[0]), clamp[1]) for v in values]
+        return list(values)
+
+    def nearest_target(self, source_index):
+        return source_index
+
+
 class Correspondence(object):
     """
     Projection of the target vertices on a placed source mesh.
