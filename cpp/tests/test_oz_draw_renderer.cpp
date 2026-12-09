@@ -1,6 +1,6 @@
 // test_oz_draw_renderer - OzSim oracle: the ORIGINAL
 // TSolverDrawOverride::addUIDrawables of commit 4d5f752 (copied verbatim below, only its signature became a free function)
-// against the new VP2 host oz_draw_vp2::addUIDrawables (cpp/maya/src/draw/TSolverDrawVP2.cpp compiled in as is, after
+// against the new VP2 host oz_draw_vp2::addUIDrawables (cpp/src/draw/TSolverDrawVP2.cpp compiled in as is, after
 // toNew(OldDrawData), the walk settings being the single OzDrawStyle of the host) which walks sections 1-5 through oz_draw::walk (OzDrawRenderer.h).
 // Compiled against the REAL Maya devkit headers with the plugin's defines and flags, OPENMAYA_DLL / OPENMAYARENDER_DLL
 // defined so that every exported symbol the two draws reach is defined here as a stub, without the Maya libraries:
