@@ -27,9 +27,7 @@ def reset():
     if not solvers:
         _common.warn("No solver in the scene.")
         return
-    start = cmds.getAttr(solvers[0] + ".startFrame")
-    cmds.currentTime(start)
-    _common.in_view("solver reset (frame {})".format(start))
+    cmds.femCache(clear=True)
 
 
 def toggle_tets_display():
